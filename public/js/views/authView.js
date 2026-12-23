@@ -28,23 +28,23 @@ export function renderAuthView() {
               <img src="./icons/logo.png" alt="HerdGuard logo" class="brand-logo-img" />
             </div>
             <div>
-              <h1 style="color:#FFFDF9;font-size:1.75rem;">${escapeHtml(t("app.name"))}</h1>
-              <div style="color:var(--ink-on-dark-muted);font-size:0.9rem;">${escapeHtml(t("app.tagline"))}</div>
+              <h1 style="color:var(--forest-950);font-size:1.75rem;">${escapeHtml(t("app.name"))}</h1>
+              <div style="color:var(--ink-secondary);font-size:0.9rem;">${escapeHtml(t("app.tagline"))}</div>
             </div>
           </div>
 
-          <p style="margin-top:24px;font-size:1.05rem;line-height:1.55;color:#E7EFEA;">
+          <p style="margin-top:24px;font-size:1.05rem;line-height:1.55;color:var(--ink-secondary);">
             ${escapeHtml(t("auth.heroIntro"))}
           </p>
 
           <ul class="auth-feature-list">
-            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat1Title"))}</strong> ${escapeHtml(t("auth.feat1Desc"))}</span></li>
-            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat2Title"))}</strong> ${escapeHtml(t("auth.feat2Desc"))}</span></li>
-            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat3Title"))}</strong> ${escapeHtml(t("auth.feat3Desc"))}</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong style="color:var(--ink-primary);">${escapeHtml(t("auth.feat1Title"))}</strong> ${escapeHtml(t("auth.feat1Desc"))}</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong style="color:var(--ink-primary);">${escapeHtml(t("auth.feat2Title"))}</strong> ${escapeHtml(t("auth.feat2Desc"))}</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong style="color:var(--ink-primary);">${escapeHtml(t("auth.feat3Title"))}</strong> ${escapeHtml(t("auth.feat3Desc"))}</span></li>
           </ul>
         </div>
 
-        <div style="padding:14px 16px;border-radius:12px;background:rgba(255,253,249,0.09);border:1px solid rgba(255,253,249,0.18);font-size:0.86rem;color:#E4EDE7;">
+        <div style="padding:14px 16px;border-radius:12px;background:#FFFFFF;border:1.5px solid #EBD59D;font-size:0.86rem;color:#5D410E;box-shadow:var(--shadow-sm);">
           <strong>${escapeHtml(t("auth.honestDemoTitle"))}</strong> ${escapeHtml(t("auth.honestDemoDesc"))}
         </div>
       </section>

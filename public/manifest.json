@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#F6F3EB",
-  "theme_color": "#1D3C2C",
+  "background_color": "#F8FAF7",
+  "theme_color": "#F8FAF7",
   "categories": ["productivity", "utilities", "agriculture"],
   "icons": [
     {

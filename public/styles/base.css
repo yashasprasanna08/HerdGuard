@@ -432,7 +432,8 @@ html:lang(ar) {
   position: fixed;
   inset: 0;
   z-index: 1500;
-  background: rgba(17, 38, 27, 0.56);
+  background: rgba(27, 43, 34, 0.32);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -488,26 +489,27 @@ html:lang(ar) {
 
 .toast {
   pointer-events: auto;
-  background: var(--forest-950);
-  color: #fff;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
   padding: 13px 16px;
   border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-subtle);
   box-shadow: var(--shadow-md);
   font-size: 0.92rem;
-  font-weight: 550;
+  font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-inline-start: 5px solid #4ADE80;
+  border-inline-start: 5px solid var(--ok-solid);
 }
 
 .toast-warning {
-  border-inline-start-color: #FBBF24;
+  border-inline-start-color: var(--warn-solid);
 }
 
 .toast-error {
-  border-inline-start-color: #F87171;
+  border-inline-start-color: var(--crit-solid);
 }
 
 /* Boot Screen & Empty States */

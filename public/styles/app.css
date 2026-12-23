@@ -7,8 +7,9 @@
 }
 
 .auth-hero {
-  background: linear-gradient(165deg, var(--forest-950) 0%, var(--forest-900) 56%, #28563E 100%);
-  color: var(--ink-on-dark);
+  background: linear-gradient(160deg, #E8F4EC 0%, #F4FAF5 54%, #FDFBF5 100%);
+  color: var(--ink-primary);
+  border-inline-end: 1px solid var(--border-subtle);
   padding: 40px 36px;
   display: flex;
   flex-direction: column;
@@ -26,14 +27,14 @@
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: #FFFDF9;
-  border: 1.5px solid rgba(255, 253, 249, 0.85);
+  background: #FFFFFF;
+  border: 1.5px solid var(--border-strong);
   padding: 4px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-sm);
 }
 
 .brand-logo-img {
@@ -55,7 +56,7 @@
   display: flex;
   gap: 11px;
   align-items: flex-start;
-  color: var(--ink-on-dark-muted);
+  color: var(--ink-secondary);
   font-size: 0.95rem;
 }
 
@@ -64,7 +65,7 @@
   height: 10px;
   margin-top: 7px;
   border-radius: 50%;
-  background: #E6B450;
+  background: var(--forest-700);
   flex-shrink: 0;
 }
 
@@ -179,20 +180,20 @@
 }
 
 .sidebar {
-  background: var(--forest-950);
-  color: var(--ink-on-dark);
+  background: linear-gradient(180deg, #F3F9F4 0%, #FFFFFF 38%, #FFFFFF 100%);
+  color: var(--ink-primary);
   display: flex;
   flex-direction: column;
   position: sticky;
   top: 0;
   height: 100vh;
   z-index: 40;
-  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-end: 1.5px solid var(--border-subtle);
 }
 
 .sidebar-brand {
   padding: 18px 18px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .sidebar-nav {
@@ -213,15 +214,15 @@
   min-height: 46px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--ink-on-dark-muted);
+  color: var(--ink-secondary);
   font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
   text-align: start;
   line-height: 1.25;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .nav-item-left {
@@ -231,13 +232,14 @@
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.09);
-  color: #fff;
+  background: var(--bg-surface-subtle);
+  color: var(--ink-primary);
 }
 
 .nav-item.active {
   background: var(--forest-100);
   color: var(--forest-950);
+  border-color: #BBDCC5;
   font-weight: 750;
 }
 
@@ -246,7 +248,7 @@
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 800;
-  background: #B42318;
+  background: var(--crit-solid);
   color: #fff;
 }
 
@@ -257,9 +259,10 @@
 
 .sidebar-footer {
   padding: 12px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
   font-size: 0.8rem;
-  color: var(--ink-on-dark-muted);
+  color: var(--ink-muted);
 }
 
 /* Main Column & Topbar */
@@ -378,9 +381,9 @@
 }
 
 .demo-strip {
-  background: #F6EED9;
-  border-bottom: 1px solid #DFC994;
-  color: #543B0D;
+  background: #FFFBF0;
+  border-bottom: 1px solid #F0DBA0;
+  color: #6B4B12;
   padding: 7px 18px;
   font-size: 0.84rem;
   display: flex;
@@ -552,7 +555,7 @@
   border-radius: var(--radius-md);
   overflow: hidden;
   border: 1.5px solid var(--border-strong);
-  background: #233729;
+  background: #EDF4EE;
   display: flex;
   flex-direction: column;
 }
@@ -572,7 +575,7 @@
   flex: 1;
   min-height: 450px;
   overflow: hidden;
-  background: #1A2B20;
+  background: #EDF4EE;
 }
 
 .map-surface,
@@ -815,13 +818,14 @@
 .seg-standing { background: #9C5A34; }
 .seg-lying { background: #5B6F82; }
 
-/* AR / Compass Find Cow View */
+/* AR / Compass Find Cow View (Light High-Contrast Outdoor Dial) */
 .finder-stage {
   position: relative;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: radial-gradient(circle at 50% 35%, #234934 0%, #13281C 68%, #0B1911 100%);
-  color: #F7F5EE;
+  background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EDF6EF 64%, #DFECE3 100%);
+  border: 1.5px solid var(--border-strong);
+  color: var(--ink-primary);
   min-height: 360px;
   padding: 20px;
   display: flex;
@@ -837,7 +841,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.48;
+  opacity: 0.38;
   pointer-events: none;
 }
 
@@ -855,8 +859,9 @@
   width: 210px;
   height: 210px;
   border-radius: 50%;
-  border: 3px solid rgba(255, 253, 249, 0.35);
-  background: rgba(17, 38, 27, 0.55);
+  border: 3px solid var(--forest-700);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: var(--shadow-md);
   position: relative;
   display: grid;
   place-items: center;
@@ -864,9 +869,9 @@
 
 .compass-cardinal {
   position: absolute;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 800;
-  color: #C9DACF;
+  color: var(--forest-900);
 }
 
 .compass-n { top: 8px; }
@@ -928,7 +933,7 @@
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(17, 38, 27, 0.45);
+  background: rgba(27, 43, 34, 0.3);
   display: flex;
   justify-content: flex-end;
 }
@@ -949,8 +954,8 @@
 }
 
 .slideover-panel.dark {
-  background: var(--forest-950);
-  color: var(--ink-on-dark);
+  background: linear-gradient(180deg, #F3F9F4 0%, #FFFFFF 38%, #FFFFFF 100%);
+  color: var(--ink-primary);
   max-width: 300px;
 }
 
@@ -1042,8 +1047,9 @@
     bottom: 0;
     z-index: 60;
     height: var(--bottom-nav-height);
-    background: var(--forest-950);
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    background: var(--bg-surface);
+    border-top: 1.5px solid var(--border-subtle);
+    box-shadow: 0 -2px 10px rgba(27, 43, 34, 0.06);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 4px 4px env(safe-area-inset-bottom, 4px);
@@ -1051,7 +1057,7 @@
   .mobile-tab {
     border: none;
     background: transparent;
-    color: var(--ink-on-dark-muted);
+    color: var(--ink-secondary);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1064,8 +1070,8 @@
     position: relative;
   }
   .mobile-tab.active {
-    background: rgba(228, 239, 231, 0.16);
-    color: #fff;
+    background: var(--forest-100);
+    color: var(--forest-950);
   }
 }
 

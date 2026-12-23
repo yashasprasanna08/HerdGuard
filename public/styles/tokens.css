@@ -1,54 +1,55 @@
 :root {
-  /* Calm Agricultural Palette */
-  --bg-canvas: #F6F3EB;
-  --bg-surface: #FFFDF9;
-  --bg-surface-subtle: #EFEAE0;
-  --bg-surface-muted: #E6DFD1;
+  /* Bright, Airy Daylight Agricultural Palette */
+  --bg-canvas: #F8FAF7;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F2F6F1;
+  --bg-surface-muted: #E6EFE6;
 
-  --forest-950: #11261B;
-  --forest-900: #1B3929;
-  --forest-800: #234C36;
-  --forest-700: #2D6145;
-  --forest-100: #E4EFE7;
-  --forest-50: #F1F7F3;
+  /* Fresh Light-to-Medium Pasture Green Accents */
+  --forest-950: #1D4D34;
+  --forest-900: #235E3F;
+  --forest-800: #2D734E;
+  --forest-700: #38885D;
+  --forest-100: #E3F3E7;
+  --forest-50: #F2FAF4;
 
-  --earth-clay: #9C5A34;
-  --earth-clay-soft: #FBF1EB;
+  --earth-clay: #A4623B;
+  --earth-clay-soft: #FDF5F0;
   --earth-ochre: #A56A14;
-  --earth-ochre-soft: #FEF8E8;
-  --earth-sage: #4B6657;
+  --earth-ochre-soft: #FFFBF0;
+  --earth-sage: #587A66;
 
-  /* High-Contrast Outdoor Ink */
-  --ink-primary: #142219;
-  --ink-secondary: #394A40;
-  --ink-muted: #56675D;
-  --ink-on-dark: #F7F5EE;
-  --ink-on-dark-muted: #C5D4CA;
+  /* Crisp Outdoor-Readable Ink on Light Surfaces */
+  --ink-primary: #1B2B22;
+  --ink-secondary: #42574C;
+  --ink-muted: #62756B;
+  --ink-on-dark: #1B2B22;
+  --ink-on-dark-muted: #4D6357;
 
-  /* Borders & Dividers */
-  --border-subtle: #DED7C8;
-  --border-strong: #C2B8A3;
+  /* Soft Light Borders & Dividers */
+  --border-subtle: #DCE6DE;
+  --border-strong: #C2D2C6;
 
-  /* Restrained Semantic Alerts (WCAG AA/AAA Contrast) */
+  /* Restrained Semantic Alerts (Light Pastel Backgrounds + High-Contrast Text) */
   --crit-text: #991B1B;
-  --crit-solid: #B42318;
-  --crit-bg: #FEF2F2;
-  --crit-border: #F5B8B3;
+  --crit-solid: #C83226;
+  --crit-bg: #FEF4F4;
+  --crit-border: #F5C2BE;
 
-  --warn-text: #854D0E;
-  --warn-solid: #B4690E;
-  --warn-bg: #FFFBEB;
-  --warn-border: #F2D27E;
+  --warn-text: #8A520B;
+  --warn-solid: #C97A16;
+  --warn-bg: #FFFBF0;
+  --warn-border: #F3D992;
 
-  --ok-text: #14532D;
-  --ok-solid: #1E6B45;
-  --ok-bg: #ECFDF3;
-  --ok-border: #9EE2BA;
+  --ok-text: #166035;
+  --ok-solid: #267D4E;
+  --ok-bg: #EFFBF3;
+  --ok-border: #ACE5C1;
 
-  --info-text: #164E63;
-  --info-solid: #1D5A6E;
-  --info-bg: #EFF8FB;
-  --info-border: #A8D6E6;
+  --info-text: #19586E;
+  --info-solid: #25708A;
+  --info-bg: #F0F9FC;
+  --info-border: #B3DCEB;
 
   /* Typography (supports Latin, Kannada, and Arabic scripts clearly outdoors) */
   --font-sans: "Inter", "Noto Sans Kannada", "Nirmala UI", "Tunga", "Noto Sans Arabic", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -65,7 +66,7 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 3px rgba(20, 34, 25, 0.08);
-  --shadow-md: 0 6px 20px rgba(20, 34, 25, 0.11);
-  --shadow-lg: 0 16px 40px rgba(17, 38, 27, 0.22);
+  --shadow-sm: 0 1px 3px rgba(27, 43, 34, 0.06);
+  --shadow-md: 0 6px 20px rgba(27, 43, 34, 0.08);
+  --shadow-lg: 0 14px 36px rgba(27, 43, 34, 0.14);
 }

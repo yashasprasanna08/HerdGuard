@@ -115,14 +115,14 @@ export function renderShell(innerHtml) {
           <div class="brand-mark">
             <div class="brand-mark-icon">${renderBrandSvg()}</div>
             <div>
-              <div style="font-weight:800;font-size:1.1rem;letter-spacing:-0.01em;">${escapeHtml(t("app.name"))}</div>
-              <div style="font-size:0.76rem;color:var(--ink-on-dark-muted);">${escapeHtml(t("app.sidebarTagline"))}</div>
+              <div style="font-weight:800;font-size:1.1rem;letter-spacing:-0.01em;color:var(--forest-950);">${escapeHtml(t("app.name"))}</div>
+              <div style="font-size:0.76rem;color:var(--ink-muted);">${escapeHtml(t("app.sidebarTagline"))}</div>
             </div>
           </div>
         </div>
         <nav class="sidebar-nav">${renderNavItemsHtml()}</nav>
         <div class="sidebar-footer">
-          <div style="font-weight:700;color:#fff;">${escapeHtml(state.user.name)}</div>
+          <div style="font-weight:700;color:var(--ink-primary);">${escapeHtml(state.user.name)}</div>
           <div>${escapeHtml(roleLabel(state.user.role))} · ${escapeHtml(effUnits === "imperial" ? t("lang.unitsImperial") : t("lang.unitsMetric"))}</div>
         </div>
       </aside>
@@ -252,12 +252,12 @@ export function renderShell(innerHtml) {
         ? `
         <div class="slideover-backdrop left" data-action="close-overlays">
           <div class="slideover-panel dark" role="dialog" aria-label="All sections">
-            <div class="slideover-head" style="border-color:rgba(255,255,255,0.12);">
+            <div class="slideover-head">
               <div class="brand-mark">
                 <div class="brand-mark-icon">${renderBrandSvg()}</div>
-                <strong style="font-size:1.05rem;">${escapeHtml(t("app.name"))}</strong>
+                <strong style="font-size:1.05rem;color:var(--forest-950);">${escapeHtml(t("app.name"))}</strong>
               </div>
-              <button type="button" class="icon-btn" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" data-action="close-overlays" aria-label="${escapeHtml(t("common.close"))}">✕</button>
+              <button type="button" class="icon-btn" data-action="close-overlays" aria-label="${escapeHtml(t("common.close"))}">✕</button>
             </div>
             <div class="slideover-body">${renderNavItemsHtml()}</div>
           </div>

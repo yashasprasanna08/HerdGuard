@@ -7,7 +7,7 @@
  * - Supports CLEAR_USER_CACHES messages on sign-out or account change.
  */
 
-const CACHE_NAME = "herdguard-shell-v10";
+const CACHE_NAME = "herdguard-shell-v11";
 const APP_SHELL = [
   "./",
   "./index.html",

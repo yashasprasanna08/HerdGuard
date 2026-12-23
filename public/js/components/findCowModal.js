@@ -101,14 +101,14 @@ export function openFindCowModal(animal) {
               <span class="compass-cardinal compass-s">S</span>
               <span class="compass-cardinal compass-w">W</span>
               <svg id="fc-arrow" class="compass-arrow" viewBox="0 0 80 80" aria-hidden="true">
-                <polygon points="40,6 58,64 40,51 22,64" fill="#E6B450" stroke="#FFFDF9" stroke-width="3" stroke-linejoin="round"/>
+                <polygon points="40,6 58,64 40,51 22,64" fill="#2D734E" stroke="#1D4D34" stroke-width="3" stroke-linejoin="round"/>
               </svg>
             </div>
 
             <div style="text-align:center;">
-              <div id="fc-distance" class="tabular" style="font-size:2.1rem;font-weight:850;letter-spacing:-0.02em;">—</div>
-              <div id="fc-cue" style="font-size:1rem;font-weight:650;color:#E8F0E8;margin-top:4px;">Calculating direction…</div>
-              <div style="font-size:0.86rem;color:#C5D4CA;margin-top:4px;">
+              <div id="fc-distance" class="tabular" style="font-size:2.1rem;font-weight:850;letter-spacing:-0.02em;color:var(--forest-950);">—</div>
+              <div id="fc-cue" style="font-size:1rem;font-weight:650;color:var(--ink-primary);margin-top:4px;">Calculating direction…</div>
+              <div style="font-size:0.86rem;color:var(--ink-secondary);margin-top:4px;">
                 Target Bearing: <strong id="fc-bearing" class="tabular">—</strong> · Your Heading: <strong id="fc-heading" class="tabular">0°</strong>
               </div>
             </div>

@@ -10,7 +10,7 @@ export function showToast(message, type = "success", durationMs = 4200) {
   el.setAttribute("role", type === "error" ? "alert" : "status");
   el.innerHTML = `
     <span>${escapeHtml(message)}</span>
-    <button type="button" class="btn btn-sm" style="min-height:32px;padding:4px 8px;background:rgba(255,255,255,0.14);color:#fff;" aria-label="Dismiss notification">✕</button>
+    <button type="button" class="btn btn-sm btn-secondary" style="min-height:32px;padding:4px 8px;" aria-label="Dismiss notification">✕</button>
   `;
   const remove = () => {
     if (el.parentNode) el.parentNode.removeChild(el);
