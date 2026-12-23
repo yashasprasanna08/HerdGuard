@@ -1,5 +1,6 @@
 /** HerdGuard Localization (i18n) Engine:
- * - Organized language packs under ./locales/ (English, Kannada, Arabic RTL)
+ * - Organized language packs under ./locales/ (English, Kannada)
+ * - Supports both LTR and RTL layouts dynamically when RTL packs are added
  * - Auto-detects browser/device language on first run with honest fallback labeling
  * - Persists user language choice & independent user measurement unit preference
  * - Updates <html lang="..." dir="ltr|rtl"> cleanly without touching animal/farm records
@@ -7,7 +8,6 @@
 
 import en from "./locales/en.js";
 import kn from "./locales/kn.js";
-import ar from "./locales/ar.js";
 
 const LANG_STORAGE_KEY = "hg_language_pref_v1";
 const UNITS_STORAGE_KEY = "hg_user_units_pref_v1";
@@ -30,15 +30,6 @@ export const AVAILABLE_LANGUAGES = [
     dir: "ltr",
     fallbackCode: "en",
     messages: kn,
-  },
-  {
-    code: "ar",
-    name: "Arabic",
-    nativeName: "العربية",
-    bcp47: "ar-SA",
-    dir: "rtl",
-    fallbackCode: "en",
-    messages: ar,
   },
 ];
 
