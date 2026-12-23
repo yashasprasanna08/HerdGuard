@@ -8,11 +8,13 @@ import {
   createFollowup,
 } from "../state/store.js";
 import { renderDeviceFreshnessStrip } from "./deviceBadge.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import {
   escapeHtml,
   formatRelativeTime,
   formatSpeed,
   formatWeight,
+  groupLabel,
   statusBadge,
   severityBadge,
 } from "../utils/format.js";
@@ -88,13 +90,13 @@ export function renderAnimalDrawerHtml(animal) {
     return `
       <aside class="map-drawer" aria-label="Animal details">
         <div class="empty-state" style="margin:auto 0;">
-          <h3>Select an Animal Pin</h3>
-          <p>Tap any cattle pin on the map to view live simulated telemetry, collar battery, historical trails, and quick field actions.</p>
+          <h3>${escapeHtml(t("map.selectPinTitle"))}</h3>
+          <p>${escapeHtml(t("map.selectPinDesc"))}</p>
         </div>
       </aside>
     `;
   }
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const collar = state.collars.find((c) => c.cattleId === animal.id);
   const animalAlerts = state.alerts.filter((a) => a.cattleId === animal.id && a.status === "active");
 
@@ -109,33 +111,33 @@ export function renderAnimalDrawerHtml(animal) {
               ${statusBadge(animal.status)}
             </div>
             <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-              ${escapeHtml(animal.breed)} · ${escapeHtml(animal.groupName)}
+              ${escapeHtml(animal.breed)} · ${escapeHtml(groupLabel(animal.groupName))}
             </div>
-            <div style="margin-top:4px;"><span class="badge badge-demo">Simulated Telemetry</span></div>
+            <div style="margin-top:4px;"><span class="badge badge-demo">${escapeHtml(t("demo.badgeTelemetry"))}</span></div>
           </div>
         </div>
-        <button type="button" class="icon-btn" style="min-width:38px;min-height:38px;" data-drawer-close aria-label="Close animal details">✕</button>
+        <button type="button" class="icon-btn" style="min-width:38px;min-height:38px;" data-drawer-close aria-label="${escapeHtml(t("common.close"))}">✕</button>
       </div>
 
       <div class="card-subtle" style="display:grid;gap:8px;font-size:0.88rem;">
         <div style="display:flex;justify-content:space-between;">
-          <span style="color:var(--ink-muted);">Current Zone</span>
+          <span style="color:var(--ink-muted);">${escapeHtml(t("map.currentZone"))}</span>
           <strong>${escapeHtml(animal.zoneName)}</strong>
         </div>
         <div style="display:flex;justify-content:space-between;">
-          <span style="color:var(--ink-muted);">Coordinates</span>
+          <span style="color:var(--ink-muted);">${escapeHtml(t("map.coordinates"))}</span>
           <span class="tabular" style="font-family:var(--font-mono);font-size:0.82rem;">${animal.lat.toFixed(5)}, ${animal.lng.toFixed(5)}</span>
         </div>
         <div style="display:flex;justify-content:space-between;">
-          <span style="color:var(--ink-muted);">Activity / Speed</span>
+          <span style="color:var(--ink-muted);">${escapeHtml(t("map.activitySpeed"))}</span>
           <strong class="tabular">${escapeHtml((animal.activity && animal.activity.currentState) || "Grazing")} · ${formatSpeed(animal.speedKmh, units)}</strong>
         </div>
         <div style="display:flex;justify-content:space-between;">
-          <span style="color:var(--ink-muted);">Weight</span>
+          <span style="color:var(--ink-muted);">${escapeHtml(t("map.weight"))}</span>
           <span class="tabular">${formatWeight(animal.weightKg, units)}</span>
         </div>
         <div style="display:flex;justify-content:space-between;">
-          <span style="color:var(--ink-muted);">Last Updated</span>
+          <span style="color:var(--ink-muted);">${escapeHtml(t("map.lastUpdated"))}</span>
           <span>${formatRelativeTime(animal.lastSeen)}</span>
         </div>
       </div>
@@ -145,20 +147,20 @@ export function renderAnimalDrawerHtml(animal) {
           ? `
           <div class="card-subtle" style="display:grid;gap:8px;font-size:0.85rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-              <strong>Device ${escapeHtml(collar.id)}</strong>
-              <button type="button" class="btn btn-sm" style="min-height:30px;padding:2px 8px;background:var(--bg-surface);border-color:var(--border-strong);font-size:0.78rem;" data-drawer-device="${escapeHtml(collar.id)}">Device Details →</button>
+              <strong>${escapeHtml(collar.id)}</strong>
+              <button type="button" class="btn btn-sm" style="min-height:30px;padding:2px 8px;background:var(--bg-surface);border-color:var(--border-strong);font-size:0.78rem;" data-drawer-device="${escapeHtml(collar.id)}">${escapeHtml(t("common.deviceDetails"))} →</button>
             </div>
             ${renderDeviceFreshnessStrip(collar, { compact: true })}
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <div>
-                <div style="color:var(--ink-muted);">Battery / Solar</div>
+                <div style="color:var(--ink-muted);">${escapeHtml(t("map.batterySolar"))}</div>
                 <strong class="tabular" style="color:${collar.batteryPct < 25 ? "var(--crit-text)" : "var(--ok-text)"};">
                   ${collar.batteryPct}%
                 </strong>
                 <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.solarStatus)}</div>
               </div>
               <div>
-                <div style="color:var(--ink-muted);">Signal</div>
+                <div style="color:var(--ink-muted);">${escapeHtml(t("map.signal"))}</div>
                 <strong>${escapeHtml(collar.signalQuality)} (${collar.signalRssi} dBm)</strong>
                 <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.networkType)}</div>
               </div>
@@ -172,7 +174,7 @@ export function renderAnimalDrawerHtml(animal) {
         animalAlerts.length > 0
           ? `
           <div style="display:grid;gap:8px;">
-            <strong style="font-size:0.88rem;">Active Alerts (${animalAlerts.length})</strong>
+            <strong style="font-size:0.88rem;">${escapeHtml(t("topbar.alerts"))} (${animalAlerts.length})</strong>
             ${animalAlerts
               .map(
                 (a) => `
@@ -180,8 +182,8 @@ export function renderAnimalDrawerHtml(animal) {
                   <div class="alert-top">
                     ${severityBadge(a.severity)}
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button type="button" class="btn btn-sm btn-primary" data-drawer-navigate-alert="${escapeHtml(a.id)}">Navigate</button>
-                      <button type="button" class="btn btn-sm btn-secondary" data-drawer-ack="${escapeHtml(a.id)}">Acknowledge</button>
+                      <button type="button" class="btn btn-sm btn-primary" data-drawer-navigate-alert="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+                      <button type="button" class="btn btn-sm btn-secondary" data-drawer-ack="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>
                     </div>
                   </div>
                   <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(a.title)}</div>
@@ -196,22 +198,22 @@ export function renderAnimalDrawerHtml(animal) {
       }
 
       <div style="display:grid;gap:8px;">
-        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-block" data-drawer-navigate="${escapeHtml(animal.id)}">Navigate to Animal (Google Maps)</button>
-        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-soft" : "btn-primary"} btn-block" data-drawer-profile="${escapeHtml(animal.id)}">Open Full Animal Profile</button>
+        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-block" data-drawer-navigate="${escapeHtml(animal.id)}">${escapeHtml(t("map.navigateMaps"))}</button>
+        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-soft" : "btn-primary"} btn-block" data-drawer-profile="${escapeHtml(animal.id)}">${escapeHtml(t("map.openFullProfile"))}</button>
         <div class="form-row-2">
-          <button type="button" class="btn btn-secondary" data-drawer-find="${escapeHtml(animal.id)}">Find Cow (Compass)</button>
-          <button type="button" class="btn btn-secondary" data-drawer-followup="${escapeHtml(animal.id)}">Assign Follow-up</button>
+          <button type="button" class="btn btn-secondary" data-drawer-find="${escapeHtml(animal.id)}">${escapeHtml(t("common.findCow"))}</button>
+          <button type="button" class="btn btn-secondary" data-drawer-followup="${escapeHtml(animal.id)}">${escapeHtml(t("common.assignFollowup"))}</button>
         </div>
       </div>
 
       <div>
-        <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;">Historical Trail Playback</div>
+        <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;">${escapeHtml(t("map.trailPlayback"))}</div>
         <div class="pill-group" style="width:100%;justify-content:space-between;">
           ${["none", "24h", "7d", "30d"]
             .map(
               (rng) => `
               <button type="button" class="pill-btn ${state.mapTrailRange === rng ? "active" : ""}" style="flex:1;" data-trail-range="${rng}">
-                ${rng === "none" ? "Off" : rng}
+                ${rng === "none" ? escapeHtml(t("map.trailOff")) : rng}
               </button>
             `
             )

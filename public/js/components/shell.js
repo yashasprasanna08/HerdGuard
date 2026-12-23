@@ -16,18 +16,21 @@ import {
   notify,
 } from "../state/store.js";
 import { escapeHtml, formatRelativeTime, roleLabel, severityBadge } from "../utils/format.js";
+import { bindLanguageSelectors, getEffectiveUnits, renderLanguageSelectHtml, t } from "../i18n/index.js";
+import { openNavigateAnimalModal } from "./navigateAnimalModal.js";
+import { showToast } from "./toast.js";
 import { openModal } from "./modal.js";
 
 export const NAV_ITEMS = [
-  { id: "overview", label: "Overview", icon: "⌂", mobilePrimary: true },
-  { id: "map", label: "Live Map", icon: "◎", mobilePrimary: true },
-  { id: "fencing", label: "Virtual Fencing", icon: "⬡", mobilePrimary: true },
-  { id: "health", label: "Health & Behavior", icon: "♥", mobilePrimary: false },
-  { id: "repro", label: "Reproduction", icon: "✦", mobilePrimary: false },
-  { id: "herd", label: "Herd & Records", icon: "▤", mobilePrimary: true },
-  { id: "devices", label: "Devices", icon: "◈", mobilePrimary: false },
-  { id: "diagnostics", label: "Offline & Collars", icon: "⚡", mobilePrimary: false },
-  { id: "reports", label: "Reports & Team", icon: "☰", mobilePrimary: false },
+  { id: "overview", labelKey: "nav.overview", icon: "⌂", mobilePrimary: true },
+  { id: "map", labelKey: "nav.map", icon: "◎", mobilePrimary: true },
+  { id: "fencing", labelKey: "nav.fencing", icon: "⬡", mobilePrimary: true },
+  { id: "health", labelKey: "nav.health", icon: "♥", mobilePrimary: false },
+  { id: "repro", labelKey: "nav.repro", icon: "✦", mobilePrimary: false },
+  { id: "herd", labelKey: "nav.herd", icon: "▤", mobilePrimary: true },
+  { id: "devices", labelKey: "nav.devices", icon: "◈", mobilePrimary: false },
+  { id: "diagnostics", labelKey: "nav.diagnostics", icon: "⚡", mobilePrimary: false },
+  { id: "reports", labelKey: "nav.reports", icon: "☰", mobilePrimary: false },
 ];
 
 function badgeCountFor(routeId) {
@@ -53,13 +56,14 @@ function renderNavItemsHtml() {
   return NAV_ITEMS.map((item) => {
     const count = badgeCountFor(item.id);
     const active = state.route === item.id;
+    const label = t(item.labelKey);
     return `
       <button type="button" class="nav-item ${active ? "active" : ""}" data-nav="${item.id}" aria-current="${active ? "page" : "false"}">
         <span class="nav-item-left">
           <span aria-hidden="true" style="width:20px;text-align:center;font-size:1.05rem;">${item.icon}</span>
-          <span>${escapeHtml(item.label)}</span>
+          <span>${escapeHtml(label)}</span>
         </span>
-        ${count > 0 ? `<span class="nav-count tabular" aria-label="${count} items">${count}</span>` : ""}
+        ${count > 0 ? `<span class="nav-count tabular" aria-label="${count}">${count}</span>` : ""}
       </button>
     `;
   }).join("");
@@ -83,18 +87,19 @@ export function renderShell(innerHtml) {
 
   let syncClass = "";
   let syncLabel = state.standaloneDemo
-    ? `Browser Demo · Saved ${formatRelativeTime(state.lastSyncAt)}`
-    : `Online · Synced ${formatRelativeTime(state.lastSyncAt)}`;
+    ? t("sync.browserDemo", { time: formatRelativeTime(state.lastSyncAt) })
+    : t("sync.online", { time: formatRelativeTime(state.lastSyncAt) });
   if (conflictCount > 0) {
     syncClass = "conflict";
-    syncLabel = `${conflictCount} Sync Conflict${conflictCount > 1 ? "s" : ""}`;
+    syncLabel = t("sync.conflict", { count: conflictCount });
   } else if (offline) {
     syncClass = "offline";
-    syncLabel = pendingCount > 0 ? `Offline · ${pendingCount} pending` : "Offline · Cached";
+    syncLabel = pendingCount > 0 ? t("sync.offlinePending", { count: pendingCount }) : t("sync.offlineCached");
   } else if (pendingCount > 0) {
     syncClass = "offline";
-    syncLabel = `${pendingCount} waiting to sync`;
+    syncLabel = t("sync.waiting", { count: pendingCount });
   }
+  const effUnits = getEffectiveUnits(state.activeFarm);
 
   const farmOptions = state.farms
     .map(
@@ -110,38 +115,40 @@ export function renderShell(innerHtml) {
           <div class="brand-mark">
             <div class="brand-mark-icon">${renderBrandSvg()}</div>
             <div>
-              <div style="font-weight:800;font-size:1.15rem;letter-spacing:-0.01em;">HerdGuard</div>
-              <div style="font-size:0.76rem;color:var(--ink-on-dark-muted);">Cattle Protection &amp; Care</div>
+              <div style="font-weight:800;font-size:1.1rem;letter-spacing:-0.01em;">${escapeHtml(t("app.name"))}</div>
+              <div style="font-size:0.76rem;color:var(--ink-on-dark-muted);">${escapeHtml(t("app.sidebarTagline"))}</div>
             </div>
           </div>
         </div>
         <nav class="sidebar-nav">${renderNavItemsHtml()}</nav>
         <div class="sidebar-footer">
           <div style="font-weight:700;color:#fff;">${escapeHtml(state.user.name)}</div>
-          <div>${escapeHtml(roleLabel(state.user.role))} · ${state.activeFarm ? escapeHtml(state.activeFarm.units === "imperial" ? "Imperial (mi/lb)" : "Metric (km/kg)") : ""}</div>
+          <div>${escapeHtml(roleLabel(state.user.role))} · ${escapeHtml(effUnits === "imperial" ? t("lang.unitsImperial") : t("lang.unitsMetric"))}</div>
         </div>
       </aside>
 
       <div class="shell-main">
         <header class="topbar">
           <div class="topbar-left">
-            <button type="button" class="icon-btn mobile-only-btn" data-action="open-mobile-drawer" aria-label="Open navigation menu">☰</button>
+            <button type="button" class="icon-btn mobile-only-btn" data-action="open-mobile-drawer" aria-label="${escapeHtml(t("nav.more"))}">☰</button>
             <label for="hg-farm-selector" class="sr-only">Select active farm</label>
             <select id="hg-farm-selector" class="farm-select" aria-label="Active farm">
               ${farmOptions}
-              <option value="__new__">+ Set up new farm…</option>
+              <option value="__new__">${escapeHtml(t("nav.newFarm"))}</option>
             </select>
           </div>
 
           <div class="topbar-right">
-            <button type="button" class="sync-pill ${syncClass}" data-action="sync-status-click" title="View sync status or toggle offline mode">
+            ${renderLanguageSelectHtml({ id: "topbar-lang-select", compact: true })}
+
+            <button type="button" class="sync-pill ${syncClass}" data-action="sync-status-click" title="${escapeHtml(syncLabel)}">
               <span class="status-dot" aria-hidden="true"></span>
               <span>${escapeHtml(syncLabel)}</span>
             </button>
 
-            <button type="button" class="icon-btn" data-action="toggle-notif" aria-label="Notification center (${activeAlerts.length} active alerts)">
+            <button type="button" class="icon-btn" data-action="toggle-notif" aria-label="${escapeHtml(t("topbar.notifCenter"))} (${activeAlerts.length})">
               <span aria-hidden="true">🔔</span>
-              <span class="sr-only">Alerts</span>
+              <span class="sr-only">${escapeHtml(t("topbar.alerts"))}</span>
               ${activeAlerts.length > 0 ? `<span class="notif-badge tabular">${activeAlerts.length}</span>` : ""}
             </button>
 
@@ -153,17 +160,22 @@ export function renderShell(innerHtml) {
               ${
                 state.userMenuOpen
                   ? `
-                  <div class="card" role="menu" style="position:absolute;right:0;top:50px;width:250px;z-index:80;padding:12px;display:grid;gap:8px;box-shadow:var(--shadow-lg);">
+                  <div class="card user-dropdown-menu" role="menu">
                     <div style="padding-bottom:8px;border-bottom:1px solid var(--border-subtle);">
                       <div style="font-weight:750;">${escapeHtml(state.user.name)}</div>
                       <div style="font-size:0.82rem;color:var(--ink-muted);word-break:break-word;">${escapeHtml(state.user.email)}</div>
                       <div style="margin-top:6px;"><span class="badge badge-info">${escapeHtml(roleLabel(state.user.role))}</span></div>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-sm btn-block" data-action="open-setup-wizard" role="menuitem">+ Set up another farm</button>
+                    <div class="field" style="gap:4px;">
+                      <label for="menu-lang-select" style="font-size:0.78rem;color:var(--ink-muted);">🌐 ${escapeHtml(t("lang.label"))}</label>
+                      ${renderLanguageSelectHtml({ id: "menu-lang-select" })}
+                    </div>
+                    <button type="button" class="btn btn-soft btn-sm btn-block" data-action="open-lang-settings" role="menuitem">${escapeHtml(t("topbar.languageSettings"))}</button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-block" data-action="open-setup-wizard" role="menuitem">${escapeHtml(t("topbar.setupAnotherFarm"))}</button>
                     <button type="button" class="btn btn-secondary btn-sm btn-block" data-action="toggle-offline-sim" role="menuitem">
-                      ${state.simulatedOffline ? "Go Back Online" : "Simulate Offline Mode"}
+                      ${escapeHtml(state.simulatedOffline ? t("topbar.goOnline") : t("topbar.simOffline"))}
                     </button>
-                    <button type="button" class="btn btn-danger-outline btn-sm btn-block" data-action="sign-out" role="menuitem">Sign Out</button>
+                    <button type="button" class="btn btn-danger-outline btn-sm btn-block" data-action="sign-out" role="menuitem">${escapeHtml(t("topbar.signOut"))}</button>
                   </div>
                 `
                   : ""
@@ -174,10 +186,10 @@ export function renderShell(innerHtml) {
 
         <div class="demo-strip" role="note">
           <div>
-            <strong>${state.standaloneDemo ? "Static Browser Demo Mode:" : "Simulated Demo Telemetry:"}</strong> GPS positions, collar signals, weather THI, and alerts are realistic demo data — not live collar hardware.${state.standaloneDemo ? " Changes are stored locally in this browser because no backend server is attached to this deployment." : ""}
+            <strong>${escapeHtml(state.standaloneDemo ? t("demo.staticStripTitle") : t("demo.stripTitle"))}</strong> ${escapeHtml(t("demo.stripText"))}${state.standaloneDemo ? escapeHtml(t("demo.staticExtra")) : ""}
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" class="btn btn-sm btn-secondary" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" data-action="about-demo">Integration Status</button>
+            <button type="button" class="btn btn-sm btn-secondary" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" data-action="about-demo">${escapeHtml(t("demo.integrationStatus"))}</button>
           </div>
         </div>
 
@@ -191,18 +203,19 @@ export function renderShell(innerHtml) {
       ${NAV_ITEMS.filter((n) => n.mobilePrimary)
         .map((n) => {
           const cnt = badgeCountFor(n.id);
+          const lbl = t(n.labelKey);
           return `
             <button type="button" class="mobile-tab ${state.route === n.id ? "active" : ""}" data-nav="${n.id}">
               <span aria-hidden="true" style="font-size:1.15rem;">${n.icon}</span>
-              <span>${escapeHtml(n.label.split(" ")[0])}</span>
-              ${cnt > 0 ? `<span class="notif-badge" style="top:2px;right:8px;">${cnt}</span>` : ""}
+              <span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px;">${escapeHtml(lbl)}</span>
+              ${cnt > 0 ? `<span class="notif-badge" style="top:2px;inset-inline-end:8px;">${cnt}</span>` : ""}
             </button>
           `;
         })
         .join("")}
       <button type="button" class="mobile-tab ${!["overview", "map", "fencing", "herd"].includes(state.route) ? "active" : ""}" data-action="open-mobile-drawer">
         <span aria-hidden="true" style="font-size:1.15rem;">⋯</span>
-        <span>More</span>
+        <span>${escapeHtml(t("nav.more"))}</span>
       </button>
     </nav>
 
@@ -214,9 +227,9 @@ export function renderShell(innerHtml) {
             <div class="slideover-head" style="border-color:rgba(255,255,255,0.12);">
               <div class="brand-mark">
                 <div class="brand-mark-icon">${renderBrandSvg()}</div>
-                <strong style="font-size:1.1rem;">HerdGuard</strong>
+                <strong style="font-size:1.05rem;">${escapeHtml(t("app.name"))}</strong>
               </div>
-              <button type="button" class="icon-btn" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" data-action="close-overlays" aria-label="Close navigation menu">✕</button>
+              <button type="button" class="icon-btn" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" data-action="close-overlays" aria-label="${escapeHtml(t("common.close"))}">✕</button>
             </div>
             <div class="slideover-body">${renderNavItemsHtml()}</div>
           </div>
@@ -229,18 +242,18 @@ export function renderShell(innerHtml) {
       state.notifPanelOpen
         ? `
         <div class="slideover-backdrop" data-action="close-overlays">
-          <div class="slideover-panel" role="dialog" aria-label="Notification center">
+          <div class="slideover-panel" role="dialog" aria-label="${escapeHtml(t("topbar.notifCenter"))}">
             <div class="slideover-head">
               <div>
-                <h2>Notification Center</h2>
-                <p style="font-size:0.84rem;color:var(--ink-muted);">${activeAlerts.length} active simulated alert(s)</p>
+                <h2>${escapeHtml(t("topbar.notifCenter"))}</h2>
+                <p style="font-size:0.84rem;color:var(--ink-muted);">${escapeHtml(t("topbar.activeAlertsCount", { count: activeAlerts.length }))}</p>
               </div>
-              <button type="button" class="icon-btn" data-action="close-overlays" aria-label="Close notification center">✕</button>
+              <button type="button" class="icon-btn" data-action="close-overlays" aria-label="${escapeHtml(t("common.close"))}">✕</button>
             </div>
             <div class="slideover-body">
               ${
                 state.alerts.length === 0
-                  ? `<div class="empty-state"><h3>All clear</h3><p>No alerts for this farm.</p></div>`
+                  ? `<div class="empty-state"><h3>${escapeHtml(t("topbar.allClear"))}</h3><p>${escapeHtml(t("topbar.noAlerts"))}</p></div>`
                   : `<div class="alert-list">
                       ${state.alerts
                         .slice(0, 14)
@@ -249,7 +262,7 @@ export function renderShell(innerHtml) {
                           <div class="alert-card sev-${escapeHtml(a.severity)} ${a.status !== "active" ? "is-acked" : ""}">
                             <div class="alert-top">
                               ${severityBadge(a.severity)}
-                              <span class="badge badge-demo">Simulated</span>
+                              <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
                               <span style="font-size:0.78rem;color:var(--ink-muted);">${formatRelativeTime(a.createdAt)}</span>
                             </div>
                             <div style="font-weight:700;font-size:0.93rem;">${escapeHtml(a.title)}</div>
@@ -257,12 +270,13 @@ export function renderShell(innerHtml) {
                               <strong>${escapeHtml(a.earTag || "")} ${escapeHtml(a.animalName || "")}</strong> · ${escapeHtml(a.locationText)}
                             </div>
                             <div class="alert-actions">
-                              ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-notif-locate="${escapeHtml(a.cattleId)}">Locate</button>` : ""}
-                              ${a.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-notif-profile="${escapeHtml(a.cattleId)}">Profile</button>` : ""}
+                              ${a.cattleId ? `<button type="button" class="btn btn-primary btn-sm" data-notif-navigate="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>` : ""}
+                              ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-notif-locate="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.locate"))}</button>` : ""}
+                              ${a.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-notif-profile="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.profile"))}</button>` : ""}
                               ${
                                 a.status === "active"
-                                  ? `<button type="button" class="btn btn-primary btn-sm" data-notif-ack="${escapeHtml(a.id)}">Acknowledge</button>`
-                                  : `<span class="badge badge-ok">${escapeHtml(a.status)}</span>`
+                                  ? `<button type="button" class="btn btn-secondary btn-sm" data-notif-ack="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>`
+                                  : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}</span>`
                               }
                             </div>
                           </div>
@@ -281,6 +295,11 @@ export function renderShell(innerHtml) {
 }
 
 export function bindShellEvents(root) {
+  bindLanguageSelectors(root, (meta) => {
+    state.userMenuOpen = false;
+    showToast(t("lang.changedToast", { name: meta.nativeName }));
+  });
+
   root.querySelectorAll("[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => navigate(btn.dataset.nav));
   });
@@ -340,6 +359,13 @@ export function bindShellEvents(root) {
     })
   );
 
+  root.querySelectorAll("[data-action='open-lang-settings']").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.userMenuOpen = false;
+      navigate("reports");
+    })
+  );
+
   root.querySelectorAll("[data-action='open-setup-wizard']").forEach((b) =>
     b.addEventListener("click", () => {
       state.userMenuOpen = false;
@@ -386,6 +412,13 @@ export function bindShellEvents(root) {
     })
   );
 
+  root.querySelectorAll("[data-notif-navigate]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const a = state.alerts.find((x) => x.id === b.dataset.notifNavigate);
+      const cow = a && a.cattleId ? state.cattle.find((c) => c.id === a.cattleId) : null;
+      openNavigateAnimalModal(cow, a || null);
+    })
+  );
   root.querySelectorAll("[data-notif-locate]").forEach((b) =>
     b.addEventListener("click", () => locateAnimalOnMap(b.dataset.notifLocate))
   );

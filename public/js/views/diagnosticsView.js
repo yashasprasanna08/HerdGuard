@@ -21,6 +21,7 @@ import {
 } from "../state/store.js";
 import { apiRequest } from "../services/apiClient.js";
 import { confirmDialog } from "../components/modal.js";
+import { t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatDateTime, formatRelativeTime } from "../utils/format.js";
 
@@ -36,13 +37,13 @@ export function renderDiagnosticsView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Offline Sync &amp; Collar Diagnostics</h1>
-        <p class="page-subtitle">Monitor collar power, solar charging, signal strength, staged firmware rollouts, and offline sync integrity.</p>
+        <h1>${escapeHtml(t("diag.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("diag.sub"))}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-soft" id="diag-open-devices">Manage GPS Devices</button>
+        <button type="button" class="btn btn-soft" id="diag-open-devices">${escapeHtml(t("diag.manageDevices"))}</button>
         <button type="button" class="btn ${state.simulatedOffline ? "btn-primary" : "btn-secondary"}" id="diag-toggle-offline">
-          ${state.simulatedOffline ? "Reconnect (Exit Offline Sim)" : "Simulate Offline Mode"}
+          ${escapeHtml(state.simulatedOffline ? t("topbar.goOnline") : t("topbar.simOffline"))}
         </button>
         <button type="button" class="btn btn-soft" id="diag-sync-now" ${offline || state.syncing ? "disabled" : ""}>
           ${state.syncing ? "Syncing…" : `Sync Now (${state.pendingQueue.length})`}

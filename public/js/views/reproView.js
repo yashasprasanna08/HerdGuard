@@ -17,8 +17,9 @@ import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { openModal } from "../components/modal.js";
+import { t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
-import { daysUntil, escapeHtml, formatDate, formatRelativeTime } from "../utils/format.js";
+import { daysUntil, escapeHtml, formatDate, formatRelativeTime, groupLabel } from "../utils/format.js";
 
 export function openReproRecordModal(animal = null, defaultType = "breeding") {
   const cowOptions = state.cattle
@@ -120,11 +121,11 @@ export function renderReproView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Reproduction &amp; Calving</h1>
-        <p class="page-subtitle">Estrus detection windows, AI breeding &amp; pregnancy checks, due dates, dry-off reminders, and calving watch.</p>
+        <h1>${escapeHtml(t("repro.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("repro.sub"))}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary" id="repro-add-rec">+ Add Breeding / Calving Record</button>
+        <button type="button" class="btn btn-primary" id="repro-add-rec">${escapeHtml(t("repro.addRecord"))}</button>
       </div>
     </div>
 
@@ -138,10 +139,10 @@ export function renderReproView() {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Possible Calving Alerts (${calvingWatch.length})</h2>
+            <h2>${escapeHtml(t("repro.calvingAlerts", { count: calvingWatch.length }))}</h2>
             <p class="page-subtitle">Behavior-based pre-calving isolation &amp; restlessness indicators.</p>
           </div>
-          <span class="badge badge-demo">Simulated</span>
+          <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
         </div>
 
         ${
@@ -165,15 +166,15 @@ export function renderReproView() {
                         <p style="font-size:0.9rem;color:var(--ink-secondary);">${escapeHtml(cow.repro.calvingSignal || "Isolated from herd with frequent lying-standing transitions.")}</p>
                         ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
-                          <button type="button" class="btn btn-primary btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">Navigate to Animal</button>
-                          <button type="button" class="btn btn-soft btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="calving">Log Calving</button>
-                          <button type="button" class="btn btn-secondary btn-sm" data-rp-locate="${escapeHtml(cow.id)}">Locate on Map</button>
+                          <button type="button" class="btn btn-primary btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+                          <button type="button" class="btn btn-soft btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="calving">${escapeHtml(t("repro.logCalving"))}</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-rp-locate="${escapeHtml(cow.id)}">${escapeHtml(t("common.locateOnMap"))}</button>
                           ${
                             alertObj && alertObj.status === "active"
-                              ? `<button type="button" class="btn btn-secondary btn-sm" data-rp-ack="${escapeHtml(alertObj.id)}">Acknowledge</button>`
-                              : `<span class="badge badge-ok">Acknowledged</span>`
+                              ? `<button type="button" class="btn btn-secondary btn-sm" data-rp-ack="${escapeHtml(alertObj.id)}">${escapeHtml(t("common.acknowledge"))}</button>`
+                              : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}</span>`
                           }
-                          <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">Assign Follow-up</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">${escapeHtml(t("common.assignFollowup"))}</button>
                         </div>
                       </article>
                     `;
@@ -186,10 +187,10 @@ export function renderReproView() {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Possible Estrus Windows (${estrusWatch.length})</h2>
+            <h2>${escapeHtml(t("repro.estrusWindows", { count: estrusWatch.length }))}</h2>
             <p class="page-subtitle">Movement surges &amp; restlessness indicating optimal AI timing.</p>
           </div>
-          <span class="badge badge-demo">Simulated</span>
+          <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
         </div>
 
         ${
@@ -213,9 +214,9 @@ export function renderReproView() {
                         <p style="font-size:0.88rem;color:var(--ink-secondary);">${escapeHtml(cow.repro.estrusSignal || "Sustained elevated steps and restlessness vs baseline.")}</p>
                         ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
-                          <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="breeding">Record Breeding / AI</button>
-                          <button type="button" class="btn btn-soft btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">Navigate to Animal</button>
-                          <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">Assign AI Follow-up</button>
+                          <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="breeding">${escapeHtml(t("repro.recordBreeding"))}</button>
+                          <button type="button" class="btn btn-soft btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">${escapeHtml(t("common.assignFollowup"))}</button>
                           ${
                             alertObj && alertObj.status === "active"
                               ? `<button type="button" class="btn btn-soft btn-sm" data-rp-ack="${escapeHtml(alertObj.id)}">Acknowledge</button>`
@@ -236,7 +237,7 @@ export function renderReproView() {
         ? `<section class="card" style="margin-bottom:18px;">
             <div class="card-header">
               <div>
-                <h2>Dry-Off Reminders (${dryOffReminders.length})</h2>
+                <h2>${escapeHtml(t("repro.dryOffTitle", { count: dryOffReminders.length }))}</h2>
                 <p class="page-subtitle">Lactating pregnant cows approaching 60-day pre-calving dry-off.</p>
               </div>
             </div>
@@ -268,7 +269,7 @@ export function renderReproView() {
     <section class="card">
       <div class="card-header">
         <div>
-          <h2>Breeding, Pregnancy &amp; Expected Due Dates</h2>
+          <h2>${escapeHtml(t("repro.tableTitle"))}</h2>
           <p class="page-subtitle">Complete reproductive lifecycle tracking across bred and pregnant cattle.</p>
         </div>
       </div>

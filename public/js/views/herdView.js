@@ -25,6 +25,7 @@ import { openFindCowModal } from "../components/findCowModal.js";
 import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { confirmDialog, openModal } from "../components/modal.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
 import {
   daysUntil,
@@ -35,6 +36,7 @@ import {
   formatMilk,
   formatRelativeTime,
   formatWeight,
+  groupLabel,
   roleLabel,
   severityBadge,
   statusBadge,
@@ -255,7 +257,7 @@ function openRegisterAnimalModal() {
 }
 
 function renderAnimalProfile(cow) {
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const collar = state.collars.find((c) => c.cattleId === cow.id);
   const history = state.records.filter((r) => r.cattleId === cow.id);
   const activeAlerts = state.alerts.filter((a) => a.cattleId === cow.id && a.status === "active");
@@ -270,13 +272,13 @@ function renderAnimalProfile(cow) {
 
   return `
     <div style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-      <button type="button" class="btn btn-secondary btn-sm" id="herd-back-list">← All Cattle (${state.cattle.length})</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="herd-back-list">← ${escapeHtml(t("herd.allCattle", { count: state.cattle.length }))}</button>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-sm" id="prof-navigate">Navigate to Animal</button>
-        <button type="button" class="btn btn-soft btn-sm" id="prof-locate">Locate on Map</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="prof-find">Find Cow (Compass)</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="prof-followup">Assign Follow-up</button>
-        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-secondary" : "btn-primary"} btn-sm" id="prof-add-rec">+ Add Record</button>
+        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-sm" id="prof-navigate">${escapeHtml(t("common.navigateToAnimal"))}</button>
+        <button type="button" class="btn btn-soft btn-sm" id="prof-locate">${escapeHtml(t("common.locateOnMap"))}</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="prof-find">${escapeHtml(t("common.findCow"))}</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="prof-followup">${escapeHtml(t("common.assignFollowup"))}</button>
+        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-secondary" : "btn-primary"} btn-sm" id="prof-add-rec">${escapeHtml(t("herd.addRecord"))}</button>
       </div>
     </div>
 
@@ -284,8 +286,8 @@ function renderAnimalProfile(cow) {
       activeAlerts.length > 0
         ? `<section class="card" aria-label="Active alerts for ${escapeHtml(cow.earTag)} ${escapeHtml(cow.name)}" style="margin-bottom:16px;display:grid;gap:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong>Active Alerts Requiring Response (${activeAlerts.length})</strong>
-              <span class="badge badge-demo">Simulated Telemetry</span>
+              <strong>${escapeHtml(t("herd.activeAlertsTitle", { count: activeAlerts.length }))}</strong>
+              <span class="badge badge-demo">${escapeHtml(t("demo.badgeTelemetry"))}</span>
             </div>
             ${activeAlerts
               .map(
@@ -303,8 +305,8 @@ function renderAnimalProfile(cow) {
                     <p style="font-size:0.88rem;color:var(--ink-secondary);margin-top:2px;">${escapeHtml(a.description)}</p>
                   </div>
                   <div class="alert-actions">
-                    <button type="button" class="btn btn-primary btn-sm" data-prof-nav-alert="${escapeHtml(a.id)}">Navigate to Animal</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-prof-ack-alert="${escapeHtml(a.id)}">Acknowledge</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-prof-nav-alert="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-prof-ack-alert="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>
                   </div>
                 </article>
               `
@@ -343,7 +345,7 @@ function renderAnimalProfile(cow) {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h1>${escapeHtml(cow.earTag)} · ${escapeHtml(cow.name)}</h1>
               ${statusBadge(cow.status)}
-              <span class="badge badge-neutral">${escapeHtml(cow.groupName)}</span>
+              <span class="badge badge-neutral">${escapeHtml(groupLabel(cow.groupName))}</span>
             </div>
             <p class="page-subtitle" style="margin-top:4px;">
               ${escapeHtml(cow.breed)} · ${formatAge(cow.ageMonths)} (DOB ${formatDate(cow.dob)}) · Collar <strong>${escapeHtml(cow.collarId)}</strong>
@@ -386,7 +388,7 @@ function renderAnimalProfile(cow) {
 
         <form id="prof-edit-form" class="card-subtle form-grid">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong>Profile &amp; Field Notes</strong>
+            <strong>${escapeHtml(t("herd.profileNotesTitle"))}</strong>
             ${
               !canEditProfile
                 ? `<span class="badge badge-info">Farm Worker: Notes editable · Group/Weight locked to Owner/Vet</span>`
@@ -412,7 +414,7 @@ function renderAnimalProfile(cow) {
             <textarea id="pe-notes" class="textarea">${escapeHtml(cow.notes || "")}</textarea>
           </div>
           <div style="display:flex;justify-content:flex-end;">
-            <button type="submit" class="btn btn-primary btn-sm">${isOffline() ? "Save Offline" : "Save Profile Changes"}</button>
+            <button type="submit" class="btn btn-primary btn-sm">${escapeHtml(isOffline() ? t("herd.saveOffline") : t("herd.saveProfile"))}</button>
           </div>
         </form>
       </section>
@@ -420,7 +422,7 @@ function renderAnimalProfile(cow) {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Health &amp; Management History (${history.length})</h2>
+            <h2>${escapeHtml(t("herd.historyTitle", { count: history.length }))}</h2>
             <p class="page-subtitle">Role-controlled permanent animal record trail.</p>
           </div>
         </div>
@@ -484,7 +486,7 @@ export function renderHerdView() {
     state.herdProfileId = null;
   }
 
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const q = herdSearch.trim().toLowerCase();
   const filtered = state.cattle.filter((c) => {
     if (herdGroupFilter !== "ALL" && c.groupName !== herdGroupFilter) return false;
@@ -504,14 +506,14 @@ export function renderHerdView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Herd &amp; Health Records</h1>
-        <p class="page-subtitle">Searchable animal profiles, groups, treatments, and medication withdrawal tracking.</p>
+        <h1>${escapeHtml(t("herd.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("herd.sub"))}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${
           can("edit_animal_profile")
-            ? `<button type="button" class="btn btn-primary" id="herd-add-animal" ${isOffline() ? "disabled" : ""}>+ Register Animal</button>`
-            : `<span class="badge badge-neutral">Farm Worker Mode (Daily records enabled)</span>`
+            ? `<button type="button" class="btn btn-primary" id="herd-add-animal" ${isOffline() ? "disabled" : ""}>${escapeHtml(t("herd.registerAnimal"))}</button>`
+            : `<span class="badge badge-neutral">${escapeHtml(roleLabel(state.user.role))}</span>`
         }
       </div>
     </div>
@@ -541,13 +543,13 @@ export function renderHerdView() {
     <div class="card" style="margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;">
       <div style="flex:1;min-width:220px;max-width:360px;">
         <label for="herd-search-input" class="sr-only">Search cattle profiles</label>
-        <input id="herd-search-input" type="search" class="input" placeholder="Search ear tag, name, breed, collar, lineage…" value="${escapeHtml(herdSearch)}" />
+        <input id="herd-search-input" type="search" class="input" placeholder="${escapeHtml(t("herd.searchPlaceholder"))}" value="${escapeHtml(herdSearch)}" />
       </div>
       <div class="pill-group" role="tablist" aria-label="Filter by herd group">
         ${["ALL", "Lactating Cows", "Dry Cows", "Heifers", "Sick Pen"]
           .map((g) => {
             const cnt = g === "ALL" ? state.cattle.length : state.cattle.filter((c) => c.groupName === g).length;
-            return `<button type="button" class="pill-btn ${herdGroupFilter === g ? "active" : ""}" data-herd-group="${g}">${g === "ALL" ? "All" : g} (${cnt})</button>`;
+            return `<button type="button" class="pill-btn ${herdGroupFilter === g ? "active" : ""}" data-herd-group="${g}">${g === "ALL" ? escapeHtml(t("common.all")) : escapeHtml(groupLabel(g))} (${cnt})</button>`;
           })
           .join("")}
       </div>
@@ -577,7 +579,7 @@ export function renderHerdView() {
                     </div>
 
                     <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                      <span class="badge badge-neutral">${escapeHtml(c.groupName)}</span>
+                      <span class="badge badge-neutral">${escapeHtml(groupLabel(c.groupName))}</span>
                       <span class="badge badge-neutral tabular">${formatWeight(c.weightKg, units)}</span>
                       ${c.milkYieldL > 0 ? `<span class="badge badge-info tabular">${formatMilk(c.milkYieldL, units)}/d</span>` : ""}
                       ${hasWd ? `<span class="badge badge-critical">Withdrawal Hold</span>` : ""}

@@ -211,9 +211,34 @@ class HerdGuardVerificationTests(unittest.TestCase):
         self.assertNotIn("AIza", nav_svc, "Google Maps API key should not be required or embedded")
         self.assertIn("URLSearchParams", nav_svc)
         nav_modal = (public_dir / "js" / "components" / "navigateAnimalModal.js").read_text(encoding="utf-8")
-        self.assertIn("Static Destination Snapshot", nav_modal)
-        self.assertIn("Simulated Demo Location", nav_modal)
-        self.assertIn("Copy Coordinates", nav_modal)
+        self.assertIn("navModal.staticNoticeTitle", nav_modal)
+        self.assertIn("navModal.demoNoticeTitle", nav_modal)
+        self.assertIn("navModal.copyCoords", nav_modal)
+
+        # Verify i18n language packs (English, Kannada, Arabic RTL) have 100% key and placeholder parity
+        def _parse_locale_dict(path: Path) -> dict[str, str]:
+            src = path.read_text(encoding="utf-8")
+            entries = re.findall(r'"([a-zA-Z0-9_.-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"', src)
+            return dict(entries)
+
+        en_map = _parse_locale_dict(public_dir / "js" / "i18n" / "locales" / "en.js")
+        kn_map = _parse_locale_dict(public_dir / "js" / "i18n" / "locales" / "kn.js")
+        ar_map = _parse_locale_dict(public_dir / "js" / "i18n" / "locales" / "ar.js")
+        self.assertGreaterEqual(len(en_map), 180, "Expected comprehensive English translation keys")
+        self.assertEqual(set(en_map.keys()), set(kn_map.keys()), "Kannada locale keys must match English 100%")
+        self.assertEqual(set(en_map.keys()), set(ar_map.keys()), "Arabic locale keys must match English 100%")
+        # Verify genuine Kannada (U+0C80..U+0CFF) and Arabic (U+0600..U+06FF) scripts are present
+        self.assertTrue(any("\u0c80" <= ch <= "\u0cff" for v in kn_map.values() for ch in v), "Kannada translations missing Kannada script")
+        self.assertTrue(any("\u0600" <= ch <= "\u06ff" for v in ar_map.values() for ch in v), "Arabic translations missing Arabic script")
+        # Verify interpolation placeholders match across all locales
+        for key, en_val in en_map.items():
+            en_vars = set(re.findall(r"\{([a-zA-Z0-9_]+)\}", en_val))
+            self.assertEqual(en_vars, set(re.findall(r"\{([a-zA-Z0-9_]+)\}", kn_map[key])), f"Placeholder mismatch in kn.js for '{key}'")
+            self.assertEqual(en_vars, set(re.findall(r"\{([a-zA-Z0-9_]+)\}", ar_map[key])), f"Placeholder mismatch in ar.js for '{key}'")
+        i18n_idx = (public_dir / "js" / "i18n" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('dir: "rtl"', i18n_idx)
+        self.assertIn('code: "kn"', i18n_idx)
+        self.assertIn("getEffectiveUnits", i18n_idx)
 
         # Verify deployment config files parse cleanly
         vercel_cfg = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))

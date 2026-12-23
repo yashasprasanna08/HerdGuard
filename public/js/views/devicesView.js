@@ -36,6 +36,7 @@ import {
   renderDeviceStateBadge,
 } from "../components/deviceBadge.js";
 import { confirmDialog, openModal } from "../components/modal.js";
+import { t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatDateTime, formatRelativeTime, roleLabel } from "../utils/format.js";
 
@@ -677,14 +678,14 @@ export function renderDevicesView() {
   return `
     <div class="page-head">
       <div>
-        <h1>GPS Collar Devices &amp; Sensors</h1>
-        <p class="page-subtitle">Connect external GPS collars and compatible cattle sensors, assign collars to animals, and inspect device health.</p>
+        <h1>${escapeHtml(t("devices.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("devices.sub"))}</p>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
         ${
           canManage
-            ? `<button type="button" class="btn btn-primary" id="dev-connect-btn" ${offline ? "disabled" : ""}>+ Connect Device</button>`
-            : `<span class="badge badge-neutral">View Only (${roleLabel(state.user.role)} — Owner/Vet manages collars)</span>`
+            ? `<button type="button" class="btn btn-primary" id="dev-connect-btn" ${offline ? "disabled" : ""}>${escapeHtml(t("devices.connectBtn"))}</button>`
+            : `<span class="badge badge-neutral">${escapeHtml(t("common.viewOnly"))} (${escapeHtml(roleLabel(state.user.role))})</span>`
         }
       </div>
     </div>
@@ -697,27 +698,27 @@ export function renderDevicesView() {
 
     <section class="kpi-grid" aria-label="Device fleet summary">
       <div class="kpi-card kpi-ok">
-        <span class="kpi-label">Connected (Demo)</span>
+        <span class="kpi-label">${escapeHtml(t("device.state.connected"))} (${escapeHtml(t("demo.badge"))})</span>
         <span class="kpi-value tabular">${stateCounts.connected}</span>
         <span class="kpi-meta">Active collars &amp; sensors</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">Available / Unassigned</span>
+        <span class="kpi-label">${escapeHtml(t("device.state.available"))} / ${escapeHtml(t("device.state.unassigned"))}</span>
         <span class="kpi-value tabular">${stateCounts.available + stateCounts.unassigned}</span>
-        <span class="kpi-meta">${stateCounts.available} available · ${stateCounts.unassigned} unassigned</span>
+        <span class="kpi-meta">${stateCounts.available} · ${stateCounts.unassigned}</span>
       </div>
       <div class="kpi-card ${stateCounts.needs_attention > 0 ? "kpi-crit" : "kpi-ok"}">
-        <span class="kpi-label">Needs Attention</span>
+        <span class="kpi-label">${escapeHtml(t("device.state.needs_attention"))}</span>
         <span class="kpi-value tabular">${stateCounts.needs_attention}</span>
         <span class="kpi-meta">Tamper or sensor fault</span>
       </div>
       <div class="kpi-card ${stateCounts.low_battery > 0 ? "kpi-warn" : "kpi-ok"}">
-        <span class="kpi-label">Low Battery</span>
+        <span class="kpi-label">${escapeHtml(t("device.state.low_battery"))}</span>
         <span class="kpi-value tabular">${stateCounts.low_battery}</span>
         <span class="kpi-meta">Battery ≤ 20%</span>
       </div>
       <div class="kpi-card ${stateCounts.offline > 0 ? "kpi-crit" : "kpi-ok"}">
-        <span class="kpi-label">Offline</span>
+        <span class="kpi-label">${escapeHtml(t("device.state.offline"))}</span>
         <span class="kpi-value tabular">${stateCounts.offline}</span>
         <span class="kpi-meta">Missing scheduled heartbeat</span>
       </div>

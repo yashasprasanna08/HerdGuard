@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, formatRelativeTime } from "../utils/format.js";
+import { t } from "../i18n/index.js";
 
 export const DEVICE_STATE_META = {
   available: { label: "Available", badge: "badge-info", dot: "#1D5A6E", summary: "Discovered / ready to pair" },
@@ -28,17 +29,18 @@ export function getEffectiveDeviceState(collar) {
 export function renderDeviceStateBadge(collar) {
   const st = getEffectiveDeviceState(collar);
   const meta = DEVICE_STATE_META[st] || DEVICE_STATE_META.connected;
-  const simSuffix = collar && collar.isSimulated !== false && st === "connected" ? " (Demo)" : "";
-  return `<span class="badge ${meta.badge}"><span style="width:7px;height:7px;border-radius:50%;background:${meta.dot};display:inline-block;"></span>${escapeHtml(meta.label)}${simSuffix}</span>`;
+  const label = t(`device.state.${st}`);
+  const simSuffix = collar && collar.isSimulated !== false && st === "connected" ? ` (${t("demo.badge")})` : "";
+  return `<span class="badge ${meta.badge}"><span style="width:7px;height:7px;border-radius:50%;background:${meta.dot};display:inline-block;"></span>${escapeHtml(label)}${escapeHtml(simSuffix)}</span>`;
 }
 
 export function getDataFreshnessInfo(timestampIso) {
-  if (!timestampIso) return { label: "No updates", stale: true, badge: "badge-critical" };
+  if (!timestampIso) return { label: t("device.noUpdates"), stale: true, badge: "badge-critical" };
   const ageMin = Math.max(0, Math.round((Date.now() - Date.parse(timestampIso)) / 60000));
-  if (Number.isNaN(ageMin)) return { label: "Unknown", stale: true, badge: "badge-neutral" };
-  if (ageMin <= 20) return { label: `Fresh (${formatRelativeTime(timestampIso)})`, stale: false, badge: "badge-ok" };
-  if (ageMin <= 90) return { label: `Delayed (${formatRelativeTime(timestampIso)})`, stale: false, badge: "badge-warning" };
-  return { label: `Stale (${formatRelativeTime(timestampIso)})`, stale: true, badge: "badge-critical" };
+  if (Number.isNaN(ageMin)) return { label: "—", stale: true, badge: "badge-neutral" };
+  if (ageMin <= 20) return { label: t("device.fresh", { time: formatRelativeTime(timestampIso) }), stale: false, badge: "badge-ok" };
+  if (ageMin <= 90) return { label: t("device.delayed", { time: formatRelativeTime(timestampIso) }), stale: false, badge: "badge-warning" };
+  return { label: t("device.stale", { time: formatRelativeTime(timestampIso) }), stale: true, badge: "badge-critical" };
 }
 
 /** Compact strip showing collar ID, connection status, data freshness, and honest demo label. */
@@ -46,7 +48,7 @@ export function renderDeviceFreshnessStrip(collar, { compact = false } = {}) {
   if (!collar) {
     return `
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:0.8rem;">
-        <span class="badge badge-neutral">No Collar Linked</span>
+        <span class="badge badge-neutral">${escapeHtml(t("device.noCollar"))}</span>
       </div>
     `;
   }
@@ -56,7 +58,7 @@ export function renderDeviceFreshnessStrip(collar, { compact = false } = {}) {
       ${renderDeviceStateBadge(collar)}
       <span class="badge ${fresh.badge}">${escapeHtml(fresh.label)}</span>
       ${!compact ? `<span class="badge badge-neutral tabular">${escapeHtml(collar.id)} · ${collar.batteryPct}%</span>` : ""}
-      ${collar.isSimulated !== false ? `<span class="badge badge-demo">Simulated</span>` : `<span class="badge badge-ok">Live Hardware</span>`}
+      ${collar.isSimulated !== false ? `<span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>` : `<span class="badge badge-ok">Live</span>`}
     </div>
   `;
 }

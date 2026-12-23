@@ -14,6 +14,7 @@ import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { alertNeedsOnSiteResponse } from "../services/navigationService.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatArea, formatRelativeTime, severityBadge } from "../utils/format.js";
 
@@ -219,7 +220,7 @@ function openZoneEditorModal(existingZone = null, polygonOverride = null) {
 }
 
 export function renderFencingView() {
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const securityAlerts = state.alerts.filter((a) => a.category === "fence" || a.category === "security");
   const canEditZones = can("manage_zones");
   const channels = (state.activeFarm && state.activeFarm.notifications && state.activeFarm.notifications.channels) || {};
@@ -227,20 +228,20 @@ export function renderFencingView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Virtual Fencing &amp; Security</h1>
-        <p class="page-subtitle">Manage geofences, keep-out hazards, water-point zones, scheduled paddocks, and anti-theft alerts.</p>
+        <h1>${escapeHtml(t("fencing.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("fencing.sub"))}</p>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         ${
           canEditZones
             ? isDrawingZone
               ? `
-                <button type="button" class="btn btn-secondary" id="fence-undo-pt" ${draftPoly.length === 0 ? "disabled" : ""}>Undo Point</button>
-                <button type="button" class="btn btn-primary" id="fence-finish-draw" ${draftPoly.length < 3 ? "disabled" : ""}>Finish Polygon (${draftPoly.length} pts)</button>
-                <button type="button" class="btn btn-danger-outline" id="fence-cancel-draw">Cancel Drawing</button>
+                <button type="button" class="btn btn-secondary" id="fence-undo-pt" ${draftPoly.length === 0 ? "disabled" : ""}>${escapeHtml(t("fencing.undoPt"))}</button>
+                <button type="button" class="btn btn-primary" id="fence-finish-draw" ${draftPoly.length < 3 ? "disabled" : ""}>${escapeHtml(t("fencing.finishPoly", { count: draftPoly.length }))}</button>
+                <button type="button" class="btn btn-danger-outline" id="fence-cancel-draw">${escapeHtml(t("fencing.cancelDraw"))}</button>
               `
-              : `<button type="button" class="btn btn-primary" id="fence-start-draw" ${isOffline() ? "disabled" : ""}>+ Draw New Zone on Map</button>`
-            : `<span class="badge badge-neutral">View Only (${state.user.role === "vet" ? "Veterinarian" : "Farm Worker"})</span>`
+              : `<button type="button" class="btn btn-primary" id="fence-start-draw" ${isOffline() ? "disabled" : ""}>${escapeHtml(t("fencing.drawNew"))}</button>`
+            : `<span class="badge badge-neutral">${escapeHtml(t("common.viewOnly"))}</span>`
         }
       </div>
     </div>
@@ -271,7 +272,7 @@ export function renderFencingView() {
 
       <section class="card" style="display:grid;gap:12px;">
         <div class="card-header" style="margin-bottom:0;">
-          <h2>Configured Zones (${state.zones.length})</h2>
+          <h2>${escapeHtml(t("fencing.zonesTitle", { count: state.zones.length }))}</h2>
         </div>
         ${
           state.zones.length === 0
@@ -321,10 +322,10 @@ export function renderFencingView() {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Security &amp; Fence Alerts</h2>
+            <h2>${escapeHtml(t("fencing.alertsTitle"))}</h2>
             <p class="page-subtitle">Escape, stray, collar tamper, unexpected stop, and vehicle-speed theft detection.</p>
           </div>
-          <span class="badge badge-demo">Simulated Signals</span>
+          <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
         </div>
         <div class="alert-list">
           ${
@@ -355,14 +356,14 @@ export function renderFencingView() {
                         return cl ? renderDeviceFreshnessStrip(cl, { compact: true }) : "";
                       })()}
                       <div class="alert-actions">
-                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-sec-navigate="${escapeHtml(a.id)}">Navigate to Animal</button>` : ""}
-                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-sec-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}
+                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-sec-navigate="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>` : ""}
+                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-sec-locate="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.locateOnMap"))}</button>` : ""}
                         ${
                           a.status === "active"
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-sec-ack="${escapeHtml(a.id)}">Acknowledge</button>`
-                            : `<span class="badge badge-ok">Acknowledged by ${escapeHtml(a.acknowledgedBy || "Team")}</span>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-sec-ack="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>`
+                            : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}</span>`
                         }
-                        <button type="button" class="btn btn-secondary btn-sm" data-sec-followup="${escapeHtml(a.id)}">Assign Follow-up</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-sec-followup="${escapeHtml(a.id)}">${escapeHtml(t("common.assignFollowup"))}</button>
                       </div>
                     </div>
                   `
@@ -375,7 +376,7 @@ export function renderFencingView() {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Fence &amp; Theft Notification Channels</h2>
+            <h2>${escapeHtml(t("fencing.channelsTitle"))}</h2>
             <p class="page-subtitle">Configure how urgent security alerts reach your team.</p>
           </div>
           ${!can("manage_farm_settings") ? `<span class="badge badge-neutral">Owner Managed</span>` : ""}

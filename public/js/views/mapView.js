@@ -6,7 +6,8 @@ import { state, notify } from "../state/store.js";
 import { LiveMapController } from "../components/liveMap.js";
 import { renderAnimalDrawerHtml, bindAnimalDrawerEvents } from "../components/animalDrawer.js";
 import { computeTrailDistanceMeters, getLayerMeta } from "../services/mapService.js";
-import { escapeHtml, formatDateTime, formatDistance, formatRelativeTime } from "../utils/format.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
+import { escapeHtml, formatDateTime, formatDistance, formatRelativeTime, groupLabel } from "../utils/format.js";
 
 let mapCtrl = null;
 let playbackTimer = null;
@@ -48,7 +49,7 @@ export function renderMapView() {
   const list = filteredCattle();
   const selected = state.cattle.find((c) => c.id === state.selectedAnimalId) || null;
   const trail = activeTrailPoints(selected);
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const trailDist = computeTrailDistanceMeters(trail);
   const layerMeta = getLayerMeta(state.mapLayer);
 
@@ -61,44 +62,48 @@ export function renderMapView() {
     <div class="map-workspace">
       <section class="map-stage" aria-label="Interactive cattle pasture map">
         <div class="map-toolbar">
-          <label for="map-search" class="sr-only">Search cattle by ear tag, name, or collar</label>
-          <input id="map-search" class="input" style="max-width:215px;min-height:42px;" type="search" placeholder="Search tag, name, collar…" value="${escapeHtml(state.mapSearch)}" />
+          <label for="map-search" class="sr-only">${escapeHtml(t("common.search"))}</label>
+          <input id="map-search" class="input" style="max-width:215px;min-height:42px;" type="search" placeholder="${escapeHtml(t("map.searchPlaceholder"))}" value="${escapeHtml(state.mapSearch)}" />
 
-          <label for="map-group" class="sr-only">Filter by herd group</label>
+          <label for="map-group" class="sr-only">${escapeHtml(t("group.all"))}</label>
           <select id="map-group" class="select" style="width:auto;min-height:42px;">
-            <option value="ALL" ${state.mapGroup === "ALL" ? "selected" : ""}>All Groups (${state.cattle.length})</option>
+            <option value="ALL" ${state.mapGroup === "ALL" ? "selected" : ""}>${escapeHtml(t("group.all"))} (${state.cattle.length})</option>
             ${["Lactating Cows", "Dry Cows", "Heifers", "Sick Pen"]
-              .map((g) => `<option value="${g}" ${state.mapGroup === g ? "selected" : ""}>${g}</option>`)
+              .map((g) => `<option value="${g}" ${state.mapGroup === g ? "selected" : ""}>${escapeHtml(groupLabel(g))}</option>`)
               .join("")}
           </select>
 
-          <label for="map-status" class="sr-only">Filter by status</label>
+          <label for="map-status" class="sr-only">${escapeHtml(t("map.allStatus"))}</label>
           <select id="map-status" class="select" style="width:auto;min-height:42px;">
-            <option value="ALL" ${state.mapStatus === "ALL" ? "selected" : ""}>All Status</option>
-            <option value="alert" ${state.mapStatus === "alert" ? "selected" : ""}>Fence / Security Alert</option>
-            <option value="attention" ${state.mapStatus === "attention" ? "selected" : ""}>Needs Attention</option>
-            <option value="healthy" ${state.mapStatus === "healthy" ? "selected" : ""}>Healthy</option>
-            <option value="offline" ${state.mapStatus === "offline" ? "selected" : ""}>Offline</option>
+            <option value="ALL" ${state.mapStatus === "ALL" ? "selected" : ""}>${escapeHtml(t("map.allStatus"))}</option>
+            <option value="alert" ${state.mapStatus === "alert" ? "selected" : ""}>${escapeHtml(t("map.statusAlert"))}</option>
+            <option value="attention" ${state.mapStatus === "attention" ? "selected" : ""}>${escapeHtml(t("map.statusAttention"))}</option>
+            <option value="healthy" ${state.mapStatus === "healthy" ? "selected" : ""}>${escapeHtml(t("map.statusHealthy"))}</option>
+            <option value="offline" ${state.mapStatus === "offline" ? "selected" : ""}>${escapeHtml(t("map.statusOffline"))}</option>
           </select>
 
           <div class="pill-group" role="group" aria-label="Map base layer">
-            ${["satellite", "terrain", "street"]
+            ${[
+              ["satellite", t("map.layerSatellite")],
+              ["terrain", t("map.layerTerrain")],
+              ["street", t("map.layerStreet")],
+            ]
               .map(
-                (l) => `<button type="button" class="pill-btn ${state.mapLayer === l ? "active" : ""}" style="min-height:36px;padding:4px 10px;" data-map-layer="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`
+                ([l, lbl]) => `<button type="button" class="pill-btn ${state.mapLayer === l ? "active" : ""}" style="min-height:36px;padding:4px 10px;" data-map-layer="${l}">${escapeHtml(lbl)}</button>`
               )
               .join("")}
           </div>
 
           <button type="button" class="btn btn-sm ${state.mapHeatmap ? "btn-primary" : "btn-secondary"}" id="map-heatmap-btn" aria-pressed="${state.mapHeatmap}">
-            Grazing Heatmap
+            ${escapeHtml(t("map.heatmap"))}
           </button>
 
-          <button type="button" class="btn btn-sm btn-secondary" id="map-live-toggle" title="Toggle simulated live movement ticks">
-            ${state.telemetryLive ? "⏸ Pause Demo Feed" : "▶ Resume Demo Feed"}
+          <button type="button" class="btn btn-sm btn-secondary" id="map-live-toggle">
+            ${state.telemetryLive ? `⏸ ${escapeHtml(t("map.pauseFeed"))}` : `▶ ${escapeHtml(t("map.resumeFeed"))}`}
           </button>
 
-          <span style="margin-left:auto;font-size:0.82rem;color:var(--ink-muted);" id="map-updated-label">
-            Showing <strong>${list.length}</strong> · Updated ${formatRelativeTime(state.lastTelemetryTick)}
+          <span style="margin-inline-start:auto;font-size:0.82rem;color:var(--ink-muted);" id="map-updated-label">
+            ${escapeHtml(t("map.showing", { count: list.length, time: formatRelativeTime(state.lastTelemetryTick) }))}
           </span>
         </div>
 
@@ -113,8 +118,8 @@ export function renderMapView() {
 
           <div class="map-float-bl">
             <div style="font-weight:750;color:var(--forest-950);display:flex;justify-content:space-between;gap:10px;">
-              <span>Map Legend</span>
-              <span class="badge badge-demo" style="padding:1px 6px;font-size:0.7rem;">Simulated GPS</span>
+              <span>${escapeHtml(t("map.legend"))}</span>
+              <span class="badge badge-demo" style="padding:1px 6px;font-size:0.7rem;">${escapeHtml(t("demo.badge"))} GPS</span>
             </div>
             <div class="legend-row">
               <span class="legend-item"><span class="legend-dot" style="background:#1E6B45;"></span>Healthy</span>

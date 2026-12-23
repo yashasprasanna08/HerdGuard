@@ -2,7 +2,8 @@
  * subscribes to central state store, and renders active views.
  */
 
-import { state, subscribe, bootApp } from "./state/store.js";
+import { state, subscribe, notify, bootApp } from "./state/store.js";
+import { applyDocumentLocale, onLocaleChange, t } from "./i18n/index.js";
 import { renderShell, bindShellEvents } from "./components/shell.js";
 import { renderAuthView, mountAuthView } from "./views/authView.js";
 import { renderSetupView, mountSetupView } from "./views/setupView.js";
@@ -23,13 +24,17 @@ function renderApp() {
   cleanupMapView();
   cleanupFencingView();
 
+  applyDocumentLocale();
+  const skipLink = document.querySelector(".skip-link");
+  if (skipLink) skipLink.textContent = t("app.skipToMain");
+
   if (state.booting) {
     appRoot.innerHTML = `
       <div class="boot-screen" role="status">
         <div class="boot-card">
           <div class="boot-spinner" aria-hidden="true"></div>
-          <h1>Loading HerdGuard…</h1>
-          <p style="margin-top:6px;color:var(--ink-secondary);">Restoring your session and farm data.</p>
+          <h1>${escapeHtml(t("app.loading"))}</h1>
+          <p style="margin-top:6px;color:var(--ink-secondary);">${escapeHtml(t("app.loadingSub"))}</p>
         </div>
       </div>
     `;
@@ -40,9 +45,9 @@ function renderApp() {
     appRoot.innerHTML = `
       <div class="boot-screen">
         <div class="boot-card">
-          <h2>Connection Issue</h2>
+          <h2>${escapeHtml(t("app.connectionIssue"))}</h2>
           <p style="margin:10px 0 18px;color:var(--ink-secondary);">${escapeHtml(state.error)}</p>
-          <button type="button" class="btn btn-primary btn-block" id="retry-boot">Retry Connection</button>
+          <button type="button" class="btn btn-primary btn-block" id="retry-boot">${escapeHtml(t("app.retryConnection"))}</button>
         </div>
       </div>
     `;
@@ -70,7 +75,7 @@ function renderApp() {
       <div class="boot-screen" style="min-height:55vh;">
         <div class="boot-card">
           <div class="boot-spinner"></div>
-          <h2>Loading ${escapeHtml(state.activeFarm.name)}…</h2>
+          <h2>${escapeHtml(t("app.loadingFarm", { name: state.activeFarm.name }))}</h2>
         </div>
       </div>
     `);
@@ -148,6 +153,7 @@ function renderApp() {
 }
 
 subscribe(renderApp);
+onLocaleChange(() => notify());
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

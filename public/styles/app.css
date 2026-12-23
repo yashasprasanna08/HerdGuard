@@ -93,7 +93,7 @@
   border: 1.5px solid var(--border-strong);
   background: var(--bg-surface-subtle);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 
 .demo-role-btn:hover {
@@ -177,7 +177,7 @@
   top: 0;
   height: 100vh;
   z-index: 40;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .sidebar-brand {
@@ -206,10 +206,11 @@
   border: none;
   background: transparent;
   color: var(--ink-on-dark-muted);
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
+  line-height: 1.25;
   transition: background 0.14s ease, color 0.14s ease;
 }
 
@@ -583,7 +584,7 @@
 .map-float-tr {
   position: absolute;
   top: 12px;
-  right: 12px;
+  inset-inline-end: 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -592,7 +593,7 @@
 
 .map-float-bl {
   position: absolute;
-  left: 12px;
+  inset-inline-start: 12px;
   bottom: 12px;
   z-index: 10;
   background: rgba(255, 253, 249, 0.96);
@@ -951,4 +952,64 @@
   .farm-select {
     max-width: 170px;
   }
+}
+
+/* RTL & Long-Text Localization Support */
+.user-dropdown-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50px;
+  width: 270px;
+  z-index: 80;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  box-shadow: var(--shadow-lg);
+}
+
+[dir="rtl"] .alert-card {
+  border-left: 1.5px solid var(--border-subtle);
+  border-right: 5px solid var(--border-strong);
+}
+
+[dir="rtl"] .alert-card.sev-critical {
+  border-right-color: var(--crit-solid);
+}
+
+[dir="rtl"] .alert-card.sev-warning {
+  border-right-color: var(--warn-solid);
+}
+
+[dir="rtl"] .alert-card.sev-info {
+  border-right-color: var(--info-solid);
+}
+
+[dir="rtl"] .kpi-card {
+  border-left: 1px solid var(--border-subtle);
+  border-right: 4px solid var(--forest-800);
+}
+
+[dir="rtl"] .kpi-card.kpi-crit {
+  border-right-color: var(--crit-solid);
+}
+
+[dir="rtl"] .kpi-card.kpi-warn {
+  border-right-color: var(--warn-solid);
+}
+
+[dir="rtl"] .kpi-card.kpi-ok {
+  border-right-color: var(--ok-solid);
+}
+
+.lang-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 16px;
 }

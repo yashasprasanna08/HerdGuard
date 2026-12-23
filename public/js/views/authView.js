@@ -4,6 +4,7 @@
 
 import { state, loadBootstrap, notify } from "../state/store.js";
 import { authService } from "../services/authService.js";
+import { bindLanguageSelectors, getFallbackNotice, renderLanguageSelectHtml, t } from "../i18n/index.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml } from "../utils/format.js";
 
@@ -14,6 +15,7 @@ let resetEmail = "";
 let resetDemoCode = "";
 
 export function renderAuthView() {
+  const fallback = getFallbackNotice();
   return `
     <div class="auth-page">
       <section class="auth-hero">
@@ -27,32 +29,45 @@ export function renderAuthView() {
               </svg>
             </div>
             <div>
-              <h1 style="color:#FFFDF9;font-size:1.75rem;">HerdGuard</h1>
-              <div style="color:var(--ink-on-dark-muted);font-size:0.9rem;">Cattle Location, Virtual Fencing &amp; Herd Care</div>
+              <h1 style="color:#FFFDF9;font-size:1.75rem;">${escapeHtml(t("app.name"))}</h1>
+              <div style="color:var(--ink-on-dark-muted);font-size:0.9rem;">${escapeHtml(t("app.tagline"))}</div>
             </div>
           </div>
 
           <p style="margin-top:24px;font-size:1.05rem;line-height:1.55;color:#E7EFEA;">
-            Built for clear outdoor readability in pastures and barns. Monitor cattle locations, catch escapes and theft risks early, track health indicators, and keep records synced even when signal drops.
+            ${escapeHtml(t("auth.heroIntro"))}
           </p>
 
           <ul class="auth-feature-list">
-            <li><span class="auth-feature-dot"></span><span><strong>Live Map &amp; Anti-Theft Alerts:</strong> Geofences, keep-out hazards, vehicle-speed and collar tamper alerts.</span></li>
-            <li><span class="auth-feature-dot"></span><span><strong>Health &amp; Calving Indicators:</strong> Activity budgets, baseline deviations, estrus windows, and withdrawal tracking.</span></li>
-            <li><span class="auth-feature-dot"></span><span><strong>Offline-Ready Field Records:</strong> Cache essential profiles locally and resolve sync conflicts cleanly.</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat1Title"))}</strong> ${escapeHtml(t("auth.feat1Desc"))}</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat2Title"))}</strong> ${escapeHtml(t("auth.feat2Desc"))}</span></li>
+            <li><span class="auth-feature-dot"></span><span><strong>${escapeHtml(t("auth.feat3Title"))}</strong> ${escapeHtml(t("auth.feat3Desc"))}</span></li>
           </ul>
         </div>
 
         <div style="padding:14px 16px;border-radius:12px;background:rgba(255,253,249,0.09);border:1px solid rgba(255,253,249,0.18);font-size:0.86rem;color:#E4EDE7;">
-          <strong>Honest Demo Mode:</strong> Explore HerdGuard immediately with realistic simulated collar telemetry — no GPS collars required. Simulated readings are always labeled clearly.
+          <strong>${escapeHtml(t("auth.honestDemoTitle"))}</strong> ${escapeHtml(t("auth.honestDemoDesc"))}
         </div>
       </section>
 
       <main class="auth-main" id="main-content">
         <div class="auth-card">
+          <div class="lang-bar">
+            <label for="auth-lang-select" style="font-size:0.86rem;font-weight:750;color:var(--forest-900);">🌐 ${escapeHtml(t("lang.label"))}</label>
+            ${renderLanguageSelectHtml({ id: "auth-lang-select", compact: true })}
+          </div>
+
+          ${
+            fallback
+              ? `<div class="notice notice-info" role="status" style="margin-bottom:14px;font-size:0.84rem;">
+                  <div>${escapeHtml(fallback.text)}</div>
+                </div>`
+              : ""
+          }
+
           <div class="pill-group" role="tablist" style="width:100%;margin-bottom:20px;">
-            <button type="button" role="tab" aria-selected="${authTab === "signin"}" class="pill-btn ${authTab === "signin" ? "active" : ""}" style="flex:1;" data-auth-tab="signin">Sign In</button>
-            <button type="button" role="tab" aria-selected="${authTab === "register"}" class="pill-btn ${authTab === "register" ? "active" : ""}" style="flex:1;" data-auth-tab="register">Create Account</button>
+            <button type="button" role="tab" aria-selected="${authTab === "signin"}" class="pill-btn ${authTab === "signin" ? "active" : ""}" style="flex:1;" data-auth-tab="signin">${escapeHtml(t("auth.tabSignIn"))}</button>
+            <button type="button" role="tab" aria-selected="${authTab === "register"}" class="pill-btn ${authTab === "register" ? "active" : ""}" style="flex:1;" data-auth-tab="register">${escapeHtml(t("auth.tabCreate"))}</button>
           </div>
 
           ${
@@ -70,24 +85,24 @@ export function renderAuthView() {
               ? `
               <div style="margin-top:22px;padding-top:18px;border-top:1.5px solid var(--border-subtle);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:0.9rem;">Explore Demo Farm by Role</strong>
-                  <span class="badge badge-demo">Simulated Data</span>
+                  <strong style="font-size:0.9rem;">${escapeHtml(t("auth.demoExploreTitle"))}</strong>
+                  <span class="badge badge-demo">${escapeHtml(t("demo.badgeData"))}</span>
                 </div>
                 <p style="font-size:0.82rem;color:var(--ink-muted);margin-top:4px;">
-                  Creates a secure server session for a pre-seeded demo account (no credentials stored in browser code).
+                  ${escapeHtml(t("auth.demoExploreHint"))}
                 </p>
                 <div class="demo-role-grid">
                   <button type="button" class="demo-role-btn" data-demo-role="owner">
-                    <strong>Owner</strong>
-                    <span>Full farm &amp; fences</span>
+                    <strong>${escapeHtml(t("role.owner"))}</strong>
+                    <span>${escapeHtml(t("auth.demoOwnerDesc"))}</span>
                   </button>
                   <button type="button" class="demo-role-btn" data-demo-role="worker">
-                    <strong>Farm Worker</strong>
-                    <span>Field checks &amp; notes</span>
+                    <strong>${escapeHtml(t("role.worker"))}</strong>
+                    <span>${escapeHtml(t("auth.demoWorkerDesc"))}</span>
                   </button>
                   <button type="button" class="demo-role-btn" data-demo-role="vet">
-                    <strong>Veterinarian</strong>
-                    <span>Clinical &amp; breeding</span>
+                    <strong>${escapeHtml(t("role.vet"))}</strong>
+                    <span>${escapeHtml(t("auth.demoVetDesc"))}</span>
                   </button>
                 </div>
               </div>
@@ -104,26 +119,26 @@ function renderSignInForm() {
   return `
     <form id="hg-signin-form" class="form-grid" novalidate>
       <div>
-        <h2>Sign in to HerdGuard</h2>
-        <p class="page-subtitle">Enter your farm account email and password.</p>
+        <h2>${escapeHtml(t("auth.signInTitle"))}</h2>
+        <p class="page-subtitle">${escapeHtml(t("auth.signInSub"))}</p>
       </div>
       <div class="field">
-        <label for="si-email">Email Address</label>
-        <input id="si-email" type="email" class="input" autocomplete="email" required placeholder="you@yourfarm.com" />
+        <label for="si-email">${escapeHtml(t("auth.emailLabel"))}</label>
+        <input id="si-email" type="email" class="input" autocomplete="email" required placeholder="${escapeHtml(t("auth.emailPlaceholder"))}" />
         <span class="field-error" id="si-email-err" aria-live="polite"></span>
       </div>
       <div class="field">
-        <label for="si-password">Password</label>
+        <label for="si-password">${escapeHtml(t("auth.passwordLabel"))}</label>
         <div class="input-password-wrap">
-          <input id="si-password" type="password" class="input" autocomplete="current-password" required placeholder="Enter your password" />
-          <button type="button" class="password-toggle" data-toggle-pw="si-password" aria-label="Show password">Show</button>
+          <input id="si-password" type="password" class="input" autocomplete="current-password" required placeholder="${escapeHtml(t("auth.passwordPlaceholder"))}" />
+          <button type="button" class="password-toggle" data-toggle-pw="si-password" aria-label="${escapeHtml(t("auth.showPw"))}">${escapeHtml(t("auth.showPw"))}</button>
         </div>
         <span class="field-error" id="si-pw-err" aria-live="polite"></span>
       </div>
       <div style="display:flex;justify-content:flex-end;">
-        <button type="button" class="btn btn-sm" style="background:transparent;color:var(--forest-800);padding:4px 6px;min-height:36px;" data-auth-tab="forgot">Forgot password?</button>
+        <button type="button" class="btn btn-sm" style="background:transparent;color:var(--forest-800);padding:4px 6px;min-height:36px;" data-auth-tab="forgot">${escapeHtml(t("auth.forgotLink"))}</button>
       </div>
-      <button type="submit" class="btn btn-primary btn-block" id="si-submit">Sign In</button>
+      <button type="submit" class="btn btn-primary btn-block" id="si-submit">${escapeHtml(t("auth.signInBtn"))}</button>
     </form>
   `;
 }
@@ -132,37 +147,37 @@ function renderRegisterForm() {
   return `
     <form id="hg-register-form" class="form-grid" novalidate>
       <div>
-        <h2>Create your HerdGuard account</h2>
-        <p class="page-subtitle">Choose your role — you'll set up your farm right after.</p>
+        <h2>${escapeHtml(t("auth.createTitle"))}</h2>
+        <p class="page-subtitle">${escapeHtml(t("auth.createSub"))}</p>
       </div>
       <div class="field">
-        <label for="reg-name">Full Name</label>
-        <input id="reg-name" type="text" class="input" autocomplete="name" required placeholder="e.g., Jordan Ramirez" />
+        <label for="reg-name">${escapeHtml(t("auth.fullNameLabel"))}</label>
+        <input id="reg-name" type="text" class="input" autocomplete="name" required placeholder="${escapeHtml(t("auth.fullNamePlaceholder"))}" />
         <span class="field-error" id="reg-name-err"></span>
       </div>
       <div class="field">
-        <label for="reg-email">Email Address</label>
-        <input id="reg-email" type="email" class="input" autocomplete="email" required placeholder="jordan@greenpasture.farm" />
+        <label for="reg-email">${escapeHtml(t("auth.emailLabel"))}</label>
+        <input id="reg-email" type="email" class="input" autocomplete="email" required placeholder="${escapeHtml(t("auth.emailPlaceholder"))}" />
         <span class="field-error" id="reg-email-err"></span>
       </div>
       <div class="field">
-        <label for="reg-role">Role</label>
+        <label for="reg-role">${escapeHtml(t("auth.roleLabel"))}</label>
         <select id="reg-role" class="select">
-          <option value="owner">Owner — Full farm, fencing, team, and record permissions</option>
-          <option value="worker">Farm Worker — Locate cattle, acknowledge alerts, log daily notes &amp; milk yield</option>
-          <option value="vet">Veterinarian — Clinical treatments, vaccinations, pregnancy checks &amp; withdrawal tracking</option>
+          <option value="owner">${escapeHtml(t("auth.roleOwnerOpt"))}</option>
+          <option value="worker">${escapeHtml(t("auth.roleWorkerOpt"))}</option>
+          <option value="vet">${escapeHtml(t("auth.roleVetOpt"))}</option>
         </select>
       </div>
       <div class="field">
-        <label for="reg-password">Password</label>
+        <label for="reg-password">${escapeHtml(t("auth.passwordLabel"))}</label>
         <div class="input-password-wrap">
-          <input id="reg-password" type="password" class="input" autocomplete="new-password" required placeholder="At least 8 characters with letters &amp; numbers" />
-          <button type="button" class="password-toggle" data-toggle-pw="reg-password" aria-label="Show password">Show</button>
+          <input id="reg-password" type="password" class="input" autocomplete="new-password" required placeholder="${escapeHtml(t("auth.newPwPlaceholder"))}" />
+          <button type="button" class="password-toggle" data-toggle-pw="reg-password" aria-label="${escapeHtml(t("auth.showPw"))}">${escapeHtml(t("auth.showPw"))}</button>
         </div>
-        <span class="field-hint">Stored on the server using salted PBKDF2-SHA256 hashing.</span>
+        <span class="field-hint">${escapeHtml(t("auth.pwHashHint"))}</span>
         <span class="field-error" id="reg-pw-err"></span>
       </div>
-      <button type="submit" class="btn btn-primary btn-block" id="reg-submit">Create Account &amp; Continue</button>
+      <button type="submit" class="btn btn-primary btn-block" id="reg-submit">${escapeHtml(t("auth.createBtn"))}</button>
     </form>
   `;
 }
@@ -172,49 +187,53 @@ function renderForgotForm() {
     return `
       <form id="hg-forgot-form" class="form-grid" novalidate>
         <div>
-          <h2>Reset your password</h2>
-          <p class="page-subtitle">Enter the email address for your HerdGuard account to generate a 6-digit reset code.</p>
+          <h2>${escapeHtml(t("auth.forgotTitle"))}</h2>
+          <p class="page-subtitle">${escapeHtml(t("auth.forgotSub"))}</p>
         </div>
         <div class="field">
-          <label for="fp-email">Account Email</label>
-          <input id="fp-email" type="email" class="input" required value="${escapeHtml(resetEmail)}" placeholder="you@yourfarm.com" />
+          <label for="fp-email">${escapeHtml(t("auth.emailLabel"))}</label>
+          <input id="fp-email" type="email" class="input" required value="${escapeHtml(resetEmail)}" placeholder="${escapeHtml(t("auth.emailPlaceholder"))}" />
         </div>
-        <button type="submit" class="btn btn-primary btn-block" id="fp-submit">Send Reset Code</button>
-        <button type="button" class="btn btn-secondary btn-block" data-auth-tab="signin">Back to Sign In</button>
+        <button type="submit" class="btn btn-primary btn-block" id="fp-submit">${escapeHtml(t("auth.sendResetBtn"))}</button>
+        <button type="button" class="btn btn-secondary btn-block" data-auth-tab="signin">${escapeHtml(t("auth.backToSignIn"))}</button>
       </form>
     `;
   }
   return `
     <form id="hg-reset-form" class="form-grid" novalidate>
       <div>
-        <h2>Enter reset code &amp; new password</h2>
-        <p class="page-subtitle">Account: <strong>${escapeHtml(resetEmail)}</strong></p>
+        <h2>${escapeHtml(t("auth.resetStep2Title"))}</h2>
+        <p class="page-subtitle"><strong>${escapeHtml(resetEmail)}</strong></p>
       </div>
       ${
         resetDemoCode
           ? `<div class="notice notice-demo">
-              <div><strong>Simulated Email Reset Code:</strong> <span class="tabular" style="font-size:1.1rem;font-weight:800;">${escapeHtml(resetDemoCode)}</span><br/><span style="font-size:0.82rem;">Production deployments send this code via an external email/SMTP service.</span></div>
+              <div><strong>${escapeHtml(t("demo.badge"))} Code:</strong> <span class="tabular" style="font-size:1.1rem;font-weight:800;">${escapeHtml(resetDemoCode)}</span></div>
             </div>`
           : ""
       }
       <div class="field">
-        <label for="rs-code">6-Digit Reset Code</label>
+        <label for="rs-code">${escapeHtml(t("auth.resetCodeLabel"))}</label>
         <input id="rs-code" type="text" inputmode="numeric" maxlength="6" class="input tabular" required value="${escapeHtml(resetDemoCode)}" placeholder="123456" />
       </div>
       <div class="field">
-        <label for="rs-password">New Password</label>
+        <label for="rs-password">${escapeHtml(t("auth.newPasswordLabel"))}</label>
         <div class="input-password-wrap">
-          <input id="rs-password" type="password" class="input" required placeholder="Min 8 chars, letters &amp; numbers" />
-          <button type="button" class="password-toggle" data-toggle-pw="rs-password" aria-label="Show password">Show</button>
+          <input id="rs-password" type="password" class="input" required placeholder="${escapeHtml(t("auth.newPwPlaceholder"))}" />
+          <button type="button" class="password-toggle" data-toggle-pw="rs-password" aria-label="${escapeHtml(t("auth.showPw"))}">${escapeHtml(t("auth.showPw"))}</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Update Password</button>
-      <button type="button" class="btn btn-secondary btn-block" data-auth-tab="signin">Back to Sign In</button>
+      <button type="submit" class="btn btn-primary btn-block">${escapeHtml(t("auth.updatePwBtn"))}</button>
+      <button type="button" class="btn btn-secondary btn-block" data-auth-tab="signin">${escapeHtml(t("auth.backToSignIn"))}</button>
     </form>
   `;
 }
 
 export function mountAuthView(root) {
+  bindLanguageSelectors(root, (meta) => {
+    showToast(t("lang.changedToast", { name: meta.nativeName }));
+  });
+
   root.querySelectorAll("[data-auth-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       authTab = btn.dataset.authTab;
@@ -231,8 +250,8 @@ export function mountAuthView(root) {
       if (!inp) return;
       const showing = inp.type === "text";
       inp.type = showing ? "password" : "text";
-      btn.textContent = showing ? "Show" : "Hide";
-      btn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+      btn.textContent = showing ? t("auth.showPw") : t("auth.hidePw");
+      btn.setAttribute("aria-label", showing ? t("auth.showPw") : t("auth.hidePw"));
     });
   });
 
@@ -258,13 +277,13 @@ export function mountAuthView(root) {
       e.preventDefault();
       const email = siForm.querySelector("#si-email").value.trim();
       const pw = siForm.querySelector("#si-password").value;
-      siForm.querySelector("#si-email-err").textContent = !email.includes("@") ? "Enter a valid email address." : "";
-      siForm.querySelector("#si-pw-err").textContent = !pw ? "Enter your password." : "";
+      siForm.querySelector("#si-email-err").textContent = !email.includes("@") ? t("auth.valEmail") : "";
+      siForm.querySelector("#si-pw-err").textContent = !pw ? t("auth.valPassword") : "";
       if (!email.includes("@") || !pw) return;
 
       const submitBtn = siForm.querySelector("#si-submit");
       submitBtn.disabled = true;
-      submitBtn.textContent = "Signing in…";
+      submitBtn.textContent = t("auth.signingIn");
       try {
         const res = await authService.login(email, pw);
         state.user = res.user;
@@ -288,18 +307,18 @@ export function mountAuthView(root) {
       const password = regForm.querySelector("#reg-password").value;
 
       let valid = true;
-      regForm.querySelector("#reg-name-err").textContent = name.length < 2 ? "Enter at least 2 characters." : "";
+      regForm.querySelector("#reg-name-err").textContent = name.length < 2 ? t("auth.valName") : "";
       if (name.length < 2) valid = false;
-      regForm.querySelector("#reg-email-err").textContent = !email.includes("@") ? "Enter a valid email address." : "";
+      regForm.querySelector("#reg-email-err").textContent = !email.includes("@") ? t("auth.valEmail") : "";
       if (!email.includes("@")) valid = false;
       const strongPw = password.length >= 8 && /[A-Za-z]/.test(password) && /\d/.test(password);
-      regForm.querySelector("#reg-pw-err").textContent = !strongPw ? "Use at least 8 characters with letters and numbers." : "";
+      regForm.querySelector("#reg-pw-err").textContent = !strongPw ? t("auth.valStrongPw") : "";
       if (!strongPw) valid = false;
       if (!valid) return;
 
       const submitBtn = regForm.querySelector("#reg-submit");
       submitBtn.disabled = true;
-      submitBtn.textContent = "Creating account…";
+      submitBtn.textContent = t("auth.creatingBtn");
       try {
         const res = await authService.register({ name, email, password, role });
         state.user = res.user;

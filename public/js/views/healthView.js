@@ -9,7 +9,8 @@ import { state, locateAnimalOnMap, openAnimalProfile, openDeviceDetail, updateAl
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
-import { escapeHtml, formatRelativeTime, formatTemp } from "../utils/format.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
+import { escapeHtml, formatRelativeTime, formatTemp, groupLabel } from "../utils/format.js";
 
 let inspectedCowId = null;
 
@@ -40,7 +41,7 @@ function renderBudgetBlock(label, bucket) {
 }
 
 export function renderHealthView() {
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const weather = (state.activeFarm && state.activeFarm.weather) || null;
   const healthAlerts = state.alerts.filter((a) => a.category === "health");
   const flaggedCattle = state.cattle.filter((c) => c.healthIndicators && c.healthIndicators.length > 0);
@@ -53,15 +54,15 @@ export function renderHealthView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Health &amp; Behavior Indicators</h1>
-        <p class="page-subtitle">Daily activity time budgets and baseline-deviation alerts across your herd.</p>
+        <h1>${escapeHtml(t("health.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("health.sub"))}</p>
       </div>
-      <span class="badge badge-demo">Simulated Accelerometer &amp; Weather Feed</span>
+      <span class="badge badge-demo">${escapeHtml(t("demo.badgeTelemetry"))}</span>
     </div>
 
     <div class="notice notice-warning" role="note" style="margin-bottom:18px;">
       <div>
-        <strong>Important Clinical Disclaimer:</strong> HerdGuard alerts flag behavior changes from an animal’s baseline as <strong>indicators for review — not veterinary diagnoses</strong>. Always perform a visual physical check and contact a licensed veterinarian when illness, lameness, injury, or heat stress is suspected.
+        <strong>${escapeHtml(t("health.disclaimerTitle"))}</strong> ${escapeHtml(t("health.disclaimerText"))}
       </div>
     </div>
 
@@ -89,8 +90,8 @@ export function renderHealthView() {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Flagged Health Indicators (${healthAlerts.length})</h2>
-            <p class="page-subtitle">Possible illness, lameness, injury, and heat-stress signals vs personal baseline.</p>
+            <h2>${escapeHtml(t("health.flaggedTitle", { count: healthAlerts.length }))}</h2>
+            <p class="page-subtitle">${escapeHtml(t("health.sub"))}</p>
           </div>
         </div>
 
@@ -125,16 +126,16 @@ export function renderHealthView() {
                         return cl ? renderDeviceFreshnessStrip(cl, { compact: true }) : "";
                       })()}
                       <div class="alert-actions">
-                        <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-alert="${escapeHtml(a.id)}">Navigate to Animal</button>
-                        <button type="button" class="btn btn-soft btn-sm" data-hl-inspect="${escapeHtml(a.cattleId)}">Compare Baseline</button>
-                        <button type="button" class="btn btn-secondary btn-sm" data-hl-profile="${escapeHtml(a.cattleId)}">Open Profile</button>
-                        <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(a.cattleId)}">Locate</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-alert="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+                        <button type="button" class="btn btn-soft btn-sm" data-hl-inspect="${escapeHtml(a.cattleId)}">${escapeHtml(t("health.compareBaseline"))}</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-hl-profile="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.openProfile"))}</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.locate"))}</button>
                         ${
                           a.status === "active"
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-hl-ack="${escapeHtml(a.id)}">Acknowledge</button>`
-                            : `<span class="badge badge-ok">Acknowledged</span>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-hl-ack="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>`
+                            : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}</span>`
                         }
-                        <button type="button" class="btn btn-secondary btn-sm" data-hl-vet="${escapeHtml(a.id)}">Assign Vet Check</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-hl-vet="${escapeHtml(a.id)}">${escapeHtml(t("health.assignVet"))}</button>
                       </div>
                     </article>
                   `
@@ -147,8 +148,8 @@ export function renderHealthView() {
       <section class="card" style="display:grid;gap:14px;align-content:start;">
         <div class="card-header" style="margin-bottom:0;">
           <div>
-            <h2>Baseline Time-Budget Inspector</h2>
-            <p class="page-subtitle">Compare today’s 24h budget against the animal’s 14-day personal baseline.</p>
+            <h2>${escapeHtml(t("health.inspectorTitle"))}</h2>
+            <p class="page-subtitle">${escapeHtml(t("overview.avgBudget"))}</p>
           </div>
           <label for="hl-cow-select" class="sr-only">Choose animal to inspect</label>
           <select id="hl-cow-select" class="select" style="width:auto;min-height:42px;">
@@ -227,9 +228,9 @@ export function renderHealthView() {
             }
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-cow="${escapeHtml(selectedCow.id)}">Navigate to Animal</button>
-              <button type="button" class="btn btn-soft btn-sm" data-hl-profile="${escapeHtml(selectedCow.id)}">Open Profile &amp; Log Record</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(selectedCow.id)}">Locate on Map</button>
+              <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-cow="${escapeHtml(selectedCow.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>
+              <button type="button" class="btn btn-soft btn-sm" data-hl-profile="${escapeHtml(selectedCow.id)}">${escapeHtml(t("common.openProfile"))}</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(selectedCow.id)}">${escapeHtml(t("common.locateOnMap"))}</button>
             </div>
           `
             : ""
@@ -239,7 +240,7 @@ export function renderHealthView() {
 
     <section class="card">
       <div class="card-header">
-        <h2>All Cattle Activity Budgets</h2>
+        <h2>${escapeHtml(t("health.allBudgetsTitle"))}</h2>
       </div>
       <div class="table-wrap">
         <table class="data-table">

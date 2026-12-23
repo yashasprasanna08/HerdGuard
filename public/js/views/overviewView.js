@@ -18,6 +18,7 @@ import {
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { alertNeedsOnSiteResponse } from "../services/navigationService.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import { apiRequest } from "../services/apiClient.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { showToast } from "../components/toast.js";
@@ -25,8 +26,10 @@ import {
   daysUntil,
   escapeHtml,
   formatDateTime,
+  formatNumber,
   formatRelativeTime,
   formatTemp,
+  groupLabel,
   severityBadge,
 } from "../utils/format.js";
 
@@ -34,7 +37,7 @@ let alertFilter = "active"; // active | critical | fence | health | all
 
 export function renderOverviewView() {
   const farm = state.activeFarm;
-  const units = farm ? farm.units : "metric";
+  const units = getEffectiveUnits(farm);
   const totalCattle = state.cattle.length;
   const onlineCount = state.collars.filter((c) => c.online).length;
   const attentionCount = state.cattle.filter((c) => c.status === "attention" || c.status === "alert").length;
@@ -79,62 +82,62 @@ export function renderOverviewView() {
   return `
     <div class="page-head">
       <div>
-        <h1>${escapeHtml(farm ? farm.name : "Herd Overview")}</h1>
-        <p class="page-subtitle">${escapeHtml(farm ? farm.location : "")} · Last synced ${formatRelativeTime(state.lastSyncAt)}</p>
+        <h1>${escapeHtml(farm ? farm.name : t("nav.overview"))}</h1>
+        <p class="page-subtitle">${escapeHtml(farm ? farm.location : "")} · ${escapeHtml(t("overview.lastSynced", { time: formatRelativeTime(state.lastSyncAt) }))}</p>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <button type="button" class="btn btn-primary" data-ov-nav="map">Open Live Map</button>
-        <button type="button" class="btn btn-soft" data-ov-nav="devices">GPS Devices</button>
-        <button type="button" class="btn btn-secondary" data-ov-nav="herd">Browse Herd Records</button>
+        <button type="button" class="btn btn-primary" data-ov-nav="map">${escapeHtml(t("overview.openLiveMap"))}</button>
+        <button type="button" class="btn btn-soft" data-ov-nav="devices">${escapeHtml(t("overview.gpsDevices"))}</button>
+        <button type="button" class="btn btn-secondary" data-ov-nav="herd">${escapeHtml(t("overview.browseHerd"))}</button>
       </div>
     </div>
 
     <section class="kpi-grid" aria-label="Key herd metrics">
       <div class="kpi-card">
-        <span class="kpi-label">Total Cattle</span>
-        <span class="kpi-value tabular">${totalCattle}</span>
-        <span class="kpi-meta">4 active herd groups</span>
+        <span class="kpi-label">${escapeHtml(t("overview.kpiTotal"))}</span>
+        <span class="kpi-value tabular">${formatNumber(totalCattle)}</span>
+        <span class="kpi-meta">${escapeHtml(t("overview.kpiGroupsMeta"))}</span>
       </div>
       <div class="kpi-card kpi-ok">
-        <span class="kpi-label">Animals Online</span>
-        <span class="kpi-value tabular">${onlineCount} / ${state.collars.length}</span>
-        <span class="kpi-meta">Simulated LoRaWAN collars</span>
+        <span class="kpi-label">${escapeHtml(t("overview.kpiOnline"))}</span>
+        <span class="kpi-value tabular">${formatNumber(onlineCount)} / ${formatNumber(state.collars.length)}</span>
+        <span class="kpi-meta">${escapeHtml(t("overview.kpiOnlineMeta"))}</span>
       </div>
       <div class="kpi-card kpi-warn">
-        <span class="kpi-label">Need Attention</span>
-        <span class="kpi-value tabular">${attentionCount}</span>
-        <span class="kpi-meta">Health, repro, or fence flags</span>
+        <span class="kpi-label">${escapeHtml(t("overview.kpiAttention"))}</span>
+        <span class="kpi-value tabular">${formatNumber(attentionCount)}</span>
+        <span class="kpi-meta">${escapeHtml(t("overview.kpiAttentionMeta"))}</span>
       </div>
       <div class="kpi-card ${activeFenceAlerts.length > 0 ? "kpi-crit" : "kpi-ok"}">
-        <span class="kpi-label">Active Fence Alerts</span>
-        <span class="kpi-value tabular">${activeFenceAlerts.length}</span>
-        <span class="kpi-meta">${activeFenceAlerts.length > 0 ? "Review escape &amp; security flags" : "All inside fences"}</span>
+        <span class="kpi-label">${escapeHtml(t("overview.kpiFence"))}</span>
+        <span class="kpi-value tabular">${formatNumber(activeFenceAlerts.length)}</span>
+        <span class="kpi-meta">${escapeHtml(activeFenceAlerts.length > 0 ? t("overview.kpiFenceActive") : t("overview.kpiFenceClear"))}</span>
       </div>
       <div class="kpi-card ${lowBatteryCollars.length > 0 ? "kpi-warn" : "kpi-ok"}">
-        <span class="kpi-label">Collar Battery / Signal</span>
-        <span class="kpi-value tabular">${lowBatteryCollars.length}</span>
-        <span class="kpi-meta">${lowBatteryCollars.length > 0 ? "Low battery or offline collar" : "All collars healthy"}</span>
+        <span class="kpi-label">${escapeHtml(t("overview.kpiCollar"))}</span>
+        <span class="kpi-value tabular">${formatNumber(lowBatteryCollars.length)}</span>
+        <span class="kpi-meta">${escapeHtml(lowBatteryCollars.length > 0 ? t("overview.kpiCollarWarn") : t("overview.kpiCollarOk"))}</span>
       </div>
     </section>
 
     <div class="grid-main-aside">
-      <section class="card" aria-label="Actionable priority alerts">
+      <section class="card" aria-label="${escapeHtml(t("overview.alertsTitle"))}">
         <div class="card-header">
           <div>
-            <h2>Actionable Alerts</h2>
-            <p class="page-subtitle">Prioritized by urgency with direct locate, profile, and follow-up actions.</p>
+            <h2>${escapeHtml(t("overview.alertsTitle"))}</h2>
+            <p class="page-subtitle">${escapeHtml(t("overview.alertsSub"))}</p>
           </div>
           <div class="pill-group" role="tablist" aria-label="Filter alerts">
             ${[
-              ["active", `Active (${state.alerts.filter((a) => a.status === "active").length})`],
-              ["critical", "Critical"],
-              ["fence", "Fence & Security"],
-              ["health", "Health & Calving"],
-              ["all", "All"],
+              ["active", t("overview.filterActive", { count: state.alerts.filter((a) => a.status === "active").length })],
+              ["critical", t("overview.filterCritical")],
+              ["fence", t("overview.filterFence")],
+              ["health", t("overview.filterHealth")],
+              ["all", t("overview.filterAll")],
             ]
               .map(
                 ([key, lbl]) =>
-                  `<button type="button" class="pill-btn ${alertFilter === key ? "active" : ""}" style="min-height:36px;padding:4px 10px;" data-alert-filter="${key}">${lbl}</button>`
+                  `<button type="button" class="pill-btn ${alertFilter === key ? "active" : ""}" style="min-height:36px;padding:4px 10px;" data-alert-filter="${key}">${escapeHtml(lbl)}</button>`
               )
               .join("")}
           </div>
@@ -142,7 +145,7 @@ export function renderOverviewView() {
 
         ${
           visibleAlerts.length === 0
-            ? `<div class="empty-state"><h3>No matching alerts</h3><p>Everything in this filter is clear or acknowledged.</p></div>`
+            ? `<div class="empty-state"><h3>${escapeHtml(t("overview.noAlerts"))}</h3><p>${escapeHtml(t("overview.noAlertsDesc"))}</p></div>`
             : `<div class="alert-list">
                 ${visibleAlerts
                   .slice(0, 10)
@@ -153,7 +156,7 @@ export function renderOverviewView() {
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                           ${severityBadge(a.severity)}
                           <span class="badge badge-neutral">${escapeHtml(a.category.toUpperCase())}</span>
-                          <span class="badge badge-demo">Simulated</span>
+                          <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
                         </div>
                         <span style="font-size:0.82rem;color:var(--ink-muted);" title="${escapeHtml(formatDateTime(a.createdAt))}">
                           ${formatRelativeTime(a.createdAt)} · ${formatDateTime(a.createdAt)}
@@ -166,9 +169,9 @@ export function renderOverviewView() {
                       </div>
 
                       <div class="alert-meta">
-                        <span><strong>Animal:</strong> ${escapeHtml(a.earTag || "Herd")} ${escapeHtml(a.animalName || "")}</span>
-                        <span><strong>Location:</strong> ${escapeHtml(a.locationText)}</span>
-                        ${a.assignedTo ? `<span><strong>Assigned:</strong> ${escapeHtml(a.assignedTo)}</span>` : ""}
+                        <span><strong>${escapeHtml(t("overview.animalLabel"))}</strong> ${escapeHtml(a.earTag || "")} ${escapeHtml(a.animalName || "")}</span>
+                        <span><strong>${escapeHtml(t("overview.locationLabel"))}</strong> ${escapeHtml(a.locationText)}</span>
+                        ${a.assignedTo ? `<span><strong>${escapeHtml(t("overview.assignedLabel"))}</strong> ${escapeHtml(a.assignedTo)}</span>` : ""}
                       </div>
                       ${(() => {
                         const cl = a.cattleId ? state.collars.find((c) => c.cattleId === a.cattleId) : null;
@@ -176,15 +179,15 @@ export function renderOverviewView() {
                       })()}
 
                       <div class="alert-actions">
-                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-ov-navigate="${escapeHtml(a.id)}">Navigate to Animal</button>` : ""}
-                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-ov-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}
-                        ${a.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-profile="${escapeHtml(a.cattleId)}">Open Profile</button>` : ""}
+                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-ov-navigate="${escapeHtml(a.id)}">${escapeHtml(t("common.navigateToAnimal"))}</button>` : ""}
+                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-ov-locate="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.locateOnMap"))}</button>` : ""}
+                        ${a.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-profile="${escapeHtml(a.cattleId)}">${escapeHtml(t("common.openProfile"))}</button>` : ""}
                         ${
                           a.status === "active"
-                            ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-ack="${escapeHtml(a.id)}">Acknowledge</button>`
-                            : `<span class="badge badge-ok">Acknowledged${a.acknowledgedBy ? ` · ${escapeHtml(a.acknowledgedBy)}` : ""}</span>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-ack="${escapeHtml(a.id)}">${escapeHtml(t("common.acknowledge"))}</button>`
+                            : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}${a.acknowledgedBy ? ` · ${escapeHtml(a.acknowledgedBy)}` : ""}</span>`
                         }
-                        <button type="button" class="btn btn-secondary btn-sm" data-ov-followup="${escapeHtml(a.id)}">Assign Follow-up</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-ov-followup="${escapeHtml(a.id)}">${escapeHtml(t("common.assignFollowup"))}</button>
                       </div>
                     </article>
                   `
@@ -197,13 +200,13 @@ export function renderOverviewView() {
       <div style="display:grid;gap:16px;">
         <section class="card">
           <div class="card-header">
-            <h2>Herd Health &amp; Activity Summary</h2>
-            <span class="badge badge-demo">Simulated</span>
+            <h2>${escapeHtml(t("overview.activityTitle"))}</h2>
+            <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
           </div>
 
           <div style="margin-bottom:14px;">
-            <div style="font-size:0.86rem;font-weight:700;margin-bottom:6px;">Average 24h Activity Budget</div>
-            <div class="budget-bar" role="img" aria-label="Grazing ${avg.grazing}h, Rumination ${avg.rumination}h, Walking ${avg.walking}h, Standing ${avg.standing}h, Lying ${avg.lying}h">
+            <div style="font-size:0.86rem;font-weight:700;margin-bottom:6px;">${escapeHtml(t("overview.avgBudget"))}</div>
+            <div class="budget-bar" role="img" aria-label="${escapeHtml(t("overview.avgBudget"))}">
               <div class="budget-seg seg-grazing" style="width:${(avg.grazing / totalHrs) * 100}%"></div>
               <div class="budget-seg seg-rumination" style="width:${(avg.rumination / totalHrs) * 100}%"></div>
               <div class="budget-seg seg-walking" style="width:${(avg.walking / totalHrs) * 100}%"></div>
@@ -211,11 +214,11 @@ export function renderOverviewView() {
               <div class="budget-seg seg-lying" style="width:${(avg.lying / totalHrs) * 100}%"></div>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:0.82rem;color:var(--ink-secondary);" class="tabular">
-              <span><strong style="color:#2D6A4F;">■</strong> Grazing ${avg.grazing}h</span>
-              <span><strong style="color:#52B788;">■</strong> Rumin. ${avg.rumination}h</span>
-              <span><strong style="color:#C28A2E;">■</strong> Walking ${avg.walking}h</span>
-              <span><strong style="color:#9C5A34;">■</strong> Standing ${avg.standing}h</span>
-              <span><strong style="color:#5B6F82;">■</strong> Lying ${avg.lying}h</span>
+              <span><strong style="color:#2D6A4F;">■</strong> ${escapeHtml(t("overview.grazing"))} ${formatNumber(avg.grazing)}h</span>
+              <span><strong style="color:#52B788;">■</strong> ${escapeHtml(t("overview.rumination"))} ${formatNumber(avg.rumination)}h</span>
+              <span><strong style="color:#C28A2E;">■</strong> ${escapeHtml(t("overview.walking"))} ${formatNumber(avg.walking)}h</span>
+              <span><strong style="color:#9C5A34;">■</strong> ${escapeHtml(t("overview.standing"))} ${formatNumber(avg.standing)}h</span>
+              <span><strong style="color:#5B6F82;">■</strong> ${escapeHtml(t("overview.lying"))} ${formatNumber(avg.lying)}h</span>
             </div>
           </div>
 
@@ -224,8 +227,8 @@ export function renderOverviewView() {
               .map(
                 (g) => `
                 <div class="card-subtle" style="padding:10px 12px;">
-                  <div style="font-size:0.8rem;color:var(--ink-muted);">${escapeHtml(g.name)}</div>
-                  <div class="tabular" style="font-size:1.25rem;font-weight:800;">${g.count}</div>
+                  <div style="font-size:0.8rem;color:var(--ink-muted);">${escapeHtml(groupLabel(g.name))}</div>
+                  <div class="tabular" style="font-size:1.25rem;font-weight:800;">${formatNumber(g.count)}</div>
                 </div>
               `
               )
@@ -236,7 +239,7 @@ export function renderOverviewView() {
             weather
               ? `<div class="notice notice-warning" style="margin-bottom:12px;">
                   <div>
-                    <strong>Simulated Weather THI ${weather.thi}</strong> · ${formatTemp(weather.tempC, units)}, ${weather.humidityPct}% RH
+                    <strong>THI ${formatNumber(weather.thi)} (${escapeHtml(t("demo.badge"))})</strong> · ${formatTemp(weather.tempC, units)}, ${formatNumber(weather.humidityPct)}% RH
                     <div style="font-size:0.82rem;margin-top:2px;">${escapeHtml(weather.heatStressRisk)} · ${escapeHtml(weather.condition)}</div>
                   </div>
                 </div>`
@@ -247,23 +250,23 @@ export function renderOverviewView() {
             activeWithdrawals.length > 0
               ? `<div class="notice notice-critical">
                   <div>
-                    <strong>${activeWithdrawals.length} Active Medication Withdrawal${activeWithdrawals.length > 1 ? "s" : ""}</strong>
+                    <strong>${escapeHtml(t("overview.activeWithdrawals", { count: activeWithdrawals.length }))}</strong>
                     <div style="font-size:0.84rem;margin-top:2px;">
                       ${activeWithdrawals.map((r) => `${escapeHtml(r.earTag)} ${escapeHtml(r.animalName)} (${escapeHtml(r.medication)})`).join(", ")}
                     </div>
                   </div>
                 </div>`
-              : `<div class="notice notice-ok"><div>No active milk or meat withdrawal holds.</div></div>`
+              : `<div class="notice notice-ok"><div>${escapeHtml(t("overview.noWithdrawals"))}</div></div>`
           }
         </section>
 
         <section class="card">
           <div class="card-header">
-            <h2>Assigned Follow-ups (${openFollowups.length})</h2>
+            <h2>${escapeHtml(t("overview.followupsTitle", { count: openFollowups.length }))}</h2>
           </div>
           ${
             openFollowups.length === 0
-              ? `<div class="empty-state" style="padding:20px;"><p>No open follow-up tasks.</p></div>`
+              ? `<div class="empty-state" style="padding:20px;"><p>${escapeHtml(t("overview.noFollowups"))}</p></div>`
               : `<div style="display:grid;gap:10px;">
                   ${openFollowups
                     .map(
@@ -274,12 +277,12 @@ export function renderOverviewView() {
                           <span class="badge ${f.priority === "high" ? "badge-critical" : "badge-neutral"}">${escapeHtml(f.priority)}</span>
                         </div>
                         <div style="font-size:0.84rem;color:var(--ink-secondary);">
-                          ${f.earTag ? `<strong>${escapeHtml(f.earTag)} ${escapeHtml(f.animalName)}</strong> · ` : ""}Assigned to <strong>${escapeHtml(f.assignedTo)}</strong> · Due ${escapeHtml(f.dueDate)}
+                          ${f.earTag ? `<strong>${escapeHtml(f.earTag)} ${escapeHtml(f.animalName)}</strong> · ` : ""}<strong>${escapeHtml(f.assignedTo)}</strong> · ${escapeHtml(f.dueDate)}
                         </div>
                         ${f.notes ? `<div style="font-size:0.82rem;color:var(--ink-muted);">${escapeHtml(f.notes)}</div>` : ""}
                         <div style="display:flex;gap:8px;margin-top:2px;">
-                          <button type="button" class="btn btn-soft btn-sm" data-fu-done="${escapeHtml(f.id)}" ${isOffline() ? "disabled" : ""}>Mark Completed</button>
-                          ${f.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-profile="${escapeHtml(f.cattleId)}">Open Profile</button>` : ""}
+                          <button type="button" class="btn btn-soft btn-sm" data-fu-done="${escapeHtml(f.id)}" ${isOffline() ? "disabled" : ""}>${escapeHtml(t("overview.markCompleted"))}</button>
+                          ${f.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-profile="${escapeHtml(f.cattleId)}">${escapeHtml(t("common.openProfile"))}</button>` : ""}
                         </div>
                       </div>
                     `

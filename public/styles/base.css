@@ -115,20 +115,28 @@ textarea {
 }
 
 /* Buttons (Large Outdoor Touch Targets) */
+html:lang(kn),
+html:lang(ar) {
+  line-height: 1.62;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: var(--touch-min);
-  padding: 10px 18px;
+  padding: 10px 16px;
   border-radius: var(--radius-sm);
   border: 1.5px solid transparent;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   font-weight: 650;
   cursor: pointer;
   text-decoration: none;
-  white-space: nowrap;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: break-word;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
 
@@ -318,12 +326,12 @@ textarea {
 }
 
 .input-password-wrap .input {
-  padding-right: 78px;
+  padding-inline-end: 86px;
 }
 
 .password-toggle {
   position: absolute;
-  right: 6px;
+  inset-inline-end: 6px;
   min-height: 36px;
   padding: 4px 10px;
   background: var(--bg-surface-subtle);
@@ -389,7 +397,7 @@ textarea {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  text-align: left;
+  text-align: start;
   font-size: 0.93rem;
 }
 
@@ -468,7 +476,7 @@ textarea {
 /* Toasts */
 .toast-region {
   position: fixed;
-  right: 16px;
+  inset-inline-end: 16px;
   bottom: 84px;
   z-index: 1800;
   display: flex;
@@ -491,15 +499,15 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-left: 5px solid #4ADE80;
+  border-inline-start: 5px solid #4ADE80;
 }
 
 .toast-warning {
-  border-left-color: #FBBF24;
+  border-inline-start-color: #FBBF24;
 }
 
 .toast-error {
-  border-left-color: #F87171;
+  border-inline-start-color: #F87171;
 }
 
 /* Boot Screen & Empty States */
@@ -637,6 +645,25 @@ textarea {
 
 .switch input:checked + .switch-slider::before {
   transform: translateX(22px);
+}
+
+[dir="rtl"] .switch-slider::before {
+  left: auto;
+  right: 3px;
+}
+
+[dir="rtl"] .switch input:checked + .switch-slider::before {
+  transform: translateX(-22px);
+}
+
+[dir="rtl"] .skip-link {
+  left: auto;
+  right: -999px;
+}
+
+[dir="rtl"] .skip-link:focus {
+  left: auto;
+  right: 12px;
 }
 
 @media (max-width: 680px) {

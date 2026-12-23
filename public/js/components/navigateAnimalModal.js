@@ -11,6 +11,7 @@ import { openModal } from "./modal.js";
 import { renderDeviceFreshnessStrip } from "./deviceBadge.js";
 import { showToast } from "./toast.js";
 import { state, openAnimalProfile, openDeviceDetail, updateAlert } from "../state/store.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import {
   assessNavigationLocation,
   buildGoogleMapsLabeledUrls,
@@ -45,7 +46,7 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
     : null;
 
   const platform = detectNavigationPlatform();
-  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const units = getEffectiveUnits(state.activeFarm);
   const loc = assessNavigationLocation({
     animal,
     collar,
@@ -80,8 +81,8 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
         : "Mobile: Opens the Google Maps app when installed (or Safari/browser). Return to this tab for live HerdGuard updates.";
 
   openModal({
-    title: `Navigate to ${loc.label}`,
-    subtitle: `${loc.locationText} · External Google Maps Directions`,
+    title: t("navModal.title", { label: loc.label }),
+    subtitle: t("navModal.subtitle", { area: loc.locationText }),
     large: true,
     bodyHtml: `
       <div style="display:grid;gap:14px;" id="nav-modal-root">
@@ -89,7 +90,7 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
           loc.isSimulated
             ? `<div class="notice notice-demo" role="status">
                 <div>
-                  <strong>Simulated Demo Location:</strong> These GPS coordinates are simulated demo readings, not live collar hardware telemetry. You can still test the Google Maps directions handoff below.
+                  <strong>${escapeHtml(t("navModal.demoNoticeTitle"))}</strong> ${escapeHtml(t("navModal.demoNoticeText"))}
                 </div>
               </div>`
             : ""
@@ -97,7 +98,7 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
 
         <div class="notice notice-info" role="note">
           <div>
-            <strong>Static Destination Snapshot:</strong> Google Maps will navigate to the coordinates shown below — it does <strong>not</strong> track the animal live. Return to HerdGuard for updated collar locations.
+            <strong>${escapeHtml(t("navModal.staticNoticeTitle"))}</strong> ${escapeHtml(t("navModal.staticNoticeText"))}
           </div>
         </div>
 
@@ -113,8 +114,8 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
                   <span id="nav-alert-status-slot">
                     ${
                       resolvedAlert.status === "active"
-                        ? `<button type="button" class="btn btn-secondary btn-sm" style="min-height:32px;padding:3px 10px;font-size:0.8rem;" id="nav-ack-alert">Acknowledge Alert</button>`
-                        : `<span class="badge badge-ok">Acknowledged</span>`
+                        ? `<button type="button" class="btn btn-secondary btn-sm" style="min-height:32px;padding:3px 10px;font-size:0.8rem;" id="nav-ack-alert">${escapeHtml(t("common.acknowledge"))}</button>`
+                        : `<span class="badge badge-ok">${escapeHtml(t("common.acknowledged"))}</span>`
                     }
                   </span>
                 </div>
@@ -127,12 +128,12 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
         <div class="card-subtle" style="display:grid;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Destination Animal &amp; Latest Coordinates</div>
+              <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">${escapeHtml(t("navModal.destHeading"))}</div>
               <div style="font-size:1.05rem;font-weight:800;margin-top:2px;">${escapeHtml(loc.label)}</div>
             </div>
             ${
               collar
-                ? `<button type="button" class="btn btn-secondary btn-sm" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" id="nav-open-device">Device ${escapeHtml(collar.id)} →</button>`
+                ? `<button type="button" class="btn btn-secondary btn-sm" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" id="nav-open-device">${escapeHtml(collar.id)} →</button>`
                 : ""
             }
           </div>
@@ -141,19 +142,19 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:0.88rem;">
             <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 10px;">
-              <div style="font-size:0.76rem;color:var(--ink-muted);">Latest Coordinates</div>
+              <div style="font-size:0.76rem;color:var(--ink-muted);">${escapeHtml(t("navModal.latestCoords"))}</div>
               <div class="tabular" style="font-family:var(--font-mono);font-weight:750;margin-top:2px;" id="nav-coords-val">
                 ${escapeHtml(formatCoordinates(loc.lat, loc.lng))}
               </div>
             </div>
             <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 10px;">
-              <div style="font-size:0.76rem;color:var(--ink-muted);">Last Location Reported</div>
+              <div style="font-size:0.76rem;color:var(--ink-muted);">${escapeHtml(t("navModal.lastReported"))}</div>
               <div style="font-weight:700;margin-top:2px;">
-                ${loc.timestamp ? `${formatRelativeTime(loc.timestamp)} · ${formatDateTime(loc.timestamp)}` : "No timestamp recorded"}
+                ${loc.timestamp ? `${formatRelativeTime(loc.timestamp)} · ${formatDateTime(loc.timestamp)}` : "—"}
               </div>
             </div>
             <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 10px;">
-              <div style="font-size:0.76rem;color:var(--ink-muted);">Reported Pasture / Area</div>
+              <div style="font-size:0.76rem;color:var(--ink-muted);">${escapeHtml(t("navModal.reportedArea"))}</div>
               <div style="font-weight:700;margin-top:2px;">${escapeHtml(loc.locationText)}</div>
             </div>
           </div>
@@ -170,7 +171,7 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
                     loc.available
                       ? `<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:700;padding:6px 10px;background:rgba(255,255,255,0.72);border-radius:8px;border:1px solid var(--border-strong);">
                           <input type="checkbox" id="nav-confirm-last-known" style="width:20px;height:20px;accent-color:var(--forest-700);" />
-                          <span>I understand this location may be outdated — navigate to the last known coordinates anyway</span>
+                          <span>${escapeHtml(t("navModal.confirmLastKnown"))}</span>
                         </label>`
                       : ""
                   }
@@ -184,19 +185,19 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
             ? `<div class="card-subtle" style="display:grid;gap:10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                   <div>
-                    <div style="font-size:0.8rem;font-weight:750;">Starting Point (Your Location)</div>
+                    <div style="font-size:0.8rem;font-weight:750;">${escapeHtml(t("navModal.startingPoint"))}</div>
                     <div id="nav-origin-status" style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-                      Detecting your current GPS location…
+                      ${escapeHtml(t("navModal.checkingGps"))}
                     </div>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm" id="nav-retry-gps" style="min-height:36px;">Refresh My GPS</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="nav-retry-gps" style="min-height:36px;">${escapeHtml(t("navModal.refreshGps"))}</button>
                 </div>
 
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border-subtle);">
-                  <span style="font-size:0.84rem;font-weight:700;">Travel Mode</span>
-                  <div class="pill-group" role="group" aria-label="Google Maps travel mode">
-                    <button type="button" class="pill-btn ${travelMode === "driving" ? "active" : ""}" data-nav-mode="driving" style="min-height:38px;">Driving</button>
-                    <button type="button" class="pill-btn ${travelMode === "walking" ? "active" : ""}" data-nav-mode="walking" style="min-height:38px;">Walking</button>
+                  <span style="font-size:0.84rem;font-weight:700;">${escapeHtml(t("navModal.travelMode"))}</span>
+                  <div class="pill-group" role="group" aria-label="${escapeHtml(t("navModal.travelMode"))}">
+                    <button type="button" class="pill-btn ${travelMode === "driving" ? "active" : ""}" data-nav-mode="driving" style="min-height:38px;">${escapeHtml(t("navModal.driving"))}</button>
+                    <button type="button" class="pill-btn ${travelMode === "walking" ? "active" : ""}" data-nav-mode="walking" style="min-height:38px;">${escapeHtml(t("navModal.walking"))}</button>
                   </div>
                 </div>
 
@@ -211,14 +212,14 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
           loc.available
             ? `<div class="card-subtle" style="display:grid;gap:10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:0.88rem;">Direct Fallback &amp; Copyable Location</strong>
-                  <span style="font-size:0.78rem;color:var(--ink-muted);">Use if Google Maps app/tab cannot open</span>
+                  <strong style="font-size:0.88rem;">${escapeHtml(t("navModal.fallbackTitle"))}</strong>
+                  <span style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(t("navModal.fallbackHint"))}</span>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                  <button type="button" class="btn btn-secondary btn-sm" id="nav-copy-coords">Copy Coordinates (${escapeHtml(formatCoordinates(loc.lat, loc.lng, 5))})</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="nav-copy-link">Copy Google Maps Link</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="nav-copy-coords">${escapeHtml(t("navModal.copyCoords", { coords: formatCoordinates(loc.lat, loc.lng, 5) }))}</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="nav-copy-link">${escapeHtml(t("navModal.copyLink"))}</button>
                   <a id="nav-direct-pin-link" class="btn btn-soft btn-sm" href="#" target="_blank" rel="noopener noreferrer">
-                    Open Labeled Pin (${escapeHtml(loc.label)})
+                    ${escapeHtml(t("navModal.openPin", { label: loc.label }))}
                   </a>
                 </div>
               </div>`
@@ -229,13 +230,13 @@ export function openNavigateAnimalModal(animalOrId, alertObj = null) {
     footerHtml: `
       <div style="display:flex;flex-wrap:wrap;gap:8px;width:100%;justify-content:space-between;align-items:center;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-secondary" data-modal-close>Stay on HerdGuard</button>
-          ${animal ? `<button type="button" class="btn btn-soft" id="nav-open-profile">Animal Profile</button>` : ""}
+          <button type="button" class="btn btn-secondary" data-modal-close>${escapeHtml(t("navModal.stayBtn"))}</button>
+          ${animal ? `<button type="button" class="btn btn-soft" id="nav-open-profile">${escapeHtml(t("navModal.animalProfileBtn"))}</button>` : ""}
         </div>
         ${
           loc.available
             ? `<button type="button" class="btn btn-primary" id="nav-launch-btn" ${loc.needsCaution ? "disabled" : ""}>
-                ${loc.needsCaution ? "Navigate to Last Known Location" : "Open Directions in Google Maps"}
+                ${escapeHtml(loc.needsCaution ? t("navModal.navLastKnownBtn") : t("navModal.openDirectionsBtn"))}
               </button>`
             : ""
         }

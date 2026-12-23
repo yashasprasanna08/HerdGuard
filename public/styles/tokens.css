@@ -50,8 +50,8 @@
   --info-bg: #EFF8FB;
   --info-border: #A8D6E6;
 
-  /* Typography */
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Typography (supports Latin, Kannada, and Arabic scripts clearly outdoors) */
+  --font-sans: "Inter", "Noto Sans Kannada", "Nirmala UI", "Tunga", "Noto Sans Arabic", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 
   /* Sizing & Touch Targets (Outdoor-Friendly) */

@@ -6,12 +6,13 @@
 import { openModal } from "./modal.js";
 import { openNavigateAnimalModal } from "./navigateAnimalModal.js";
 import { state } from "../state/store.js";
+import { getEffectiveUnits, t } from "../i18n/index.js";
 import { bearingDegrees, cardinalDirection, getSensorCapabilities, haversineMeters } from "../services/sensorService.js";
 import { escapeHtml, formatDistance } from "../utils/format.js";
 
 export function openFindCowModal(animal) {
   const farm = state.activeFarm;
-  const units = farm ? farm.units : "metric";
+  const units = getEffectiveUnits(farm);
   const caps = getSensorCapabilities();
 
   // Start simulated user position near the Main Barn so distance & bearing feel realistic
@@ -132,8 +133,8 @@ export function openFindCowModal(animal) {
     `,
     footerHtml: `
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;width:100%;">
-        <button type="button" class="btn btn-soft" id="fc-open-gmaps">Navigate via Google Maps</button>
-        <button type="button" class="btn btn-primary" data-modal-close>Done</button>
+        <button type="button" class="btn btn-soft" id="fc-open-gmaps">${escapeHtml(t("map.navigateMaps"))}</button>
+        <button type="button" class="btn btn-primary" data-modal-close>${escapeHtml(t("common.done"))}</button>
       </div>
     `,
     onMount(panel, close) {

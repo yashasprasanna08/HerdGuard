@@ -8,6 +8,17 @@
 import { state, can, isOffline, loadBootstrap, notify } from "../state/store.js";
 import { apiRequest, getBackendMode } from "../services/apiClient.js";
 import { triggerClientReportDownload } from "../utils/clientExport.js";
+import {
+  AVAILABLE_LANGUAGES,
+  bindLanguageSelectors,
+  getFallbackNotice,
+  getLanguageCode,
+  getLanguageCoverage,
+  getUserUnitsPref,
+  renderLanguageSelectHtml,
+  setUserUnitsPref,
+  t,
+} from "../i18n/index.js";
 import { openModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatDateTime, roleLabel } from "../utils/format.js";
@@ -91,6 +102,10 @@ export function renderReportsTeamView() {
   const farm = state.activeFarm;
   const isOwner = can("manage_team");
   const integrations = (farm && farm.integrations) || [];
+  const fallback = getFallbackNotice();
+  const activeLangCode = getLanguageCode();
+  const userUnitsPref = getUserUnitsPref();
+  const farmUnitsLabel = farm && farm.units === "imperial" ? t("lang.unitsImperial") : t("lang.unitsMetric");
   const filteredAudits = state.auditLogs.filter((a) => {
     const q = auditSearch.trim().toLowerCase();
     if (!q) return true;
@@ -100,19 +115,19 @@ export function renderReportsTeamView() {
   return `
     <div class="page-head">
       <div>
-        <h1>Reports, Integrations &amp; Team</h1>
-        <p class="page-subtitle">Export CSV/PDF farm reports, connect external agricultural systems, manage roles, and inspect audit history.</p>
+        <h1>${escapeHtml(t("reports.title"))}</h1>
+        <p class="page-subtitle">${escapeHtml(t("reports.sub"))}</p>
       </div>
       <div class="pill-group" role="tablist">
         ${[
-          ["reports", "Reports & Units"],
-          ["integrations", "Integrations"],
-          ["team", "Team & Roles"],
-          ["audit", "Audit History"],
+          ["reports", t("reports.tabReports")],
+          ["integrations", t("reports.tabIntegrations")],
+          ["team", t("reports.tabTeam")],
+          ["audit", t("reports.tabAudit")],
         ]
           .map(
             ([id, label]) =>
-              `<button type="button" role="tab" aria-selected="${activeSubTab === id}" class="pill-btn ${activeSubTab === id ? "active" : ""}" data-rt-tab="${id}">${label}</button>`
+              `<button type="button" role="tab" aria-selected="${activeSubTab === id}" class="pill-btn ${activeSubTab === id ? "active" : ""}" data-rt-tab="${id}">${escapeHtml(label)}</button>`
           )
           .join("")}
       </div>
@@ -121,6 +136,62 @@ export function renderReportsTeamView() {
     ${
       activeSubTab === "reports"
         ? `
+        <section class="card" style="margin-bottom:18px;display:grid;gap:14px;" aria-label="${escapeHtml(t("lang.settingsTitle"))}">
+          <div class="card-header" style="margin-bottom:0;">
+            <div>
+              <h2>🌐 ${escapeHtml(t("lang.settingsTitle"))}</h2>
+              <p class="page-subtitle">${escapeHtml(t("lang.settingsSub"))}</p>
+            </div>
+            <span class="badge badge-ok">${escapeHtml(roleLabel(state.user.role))}</span>
+          </div>
+
+          ${
+            fallback
+              ? `<div class="notice notice-info" role="status">
+                  <div>${escapeHtml(fallback.text)}</div>
+                </div>`
+              : ""
+          }
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="settings-lang-select">${escapeHtml(t("lang.choose"))}</label>
+              ${renderLanguageSelectHtml({ id: "settings-lang-select" })}
+              <span class="field-hint">${escapeHtml(t("lang.dataSafeNote"))}</span>
+            </div>
+            <div class="field">
+              <label for="settings-user-units">${escapeHtml(t("lang.userUnitsLabel"))}</label>
+              <select id="settings-user-units" class="select">
+                <option value="farm" ${userUnitsPref === "farm" ? "selected" : ""}>${escapeHtml(t("lang.unitsFarmDefault", { units: farmUnitsLabel }))}</option>
+                <option value="metric" ${userUnitsPref === "metric" ? "selected" : ""}>${escapeHtml(t("lang.unitsMetric"))}</option>
+                <option value="imperial" ${userUnitsPref === "imperial" ? "selected" : ""}>${escapeHtml(t("lang.unitsImperial"))}</option>
+              </select>
+              <span class="field-hint">${escapeHtml(t("lang.userUnitsHelp"))}</span>
+            </div>
+          </div>
+
+          <div class="card-subtle" style="display:grid;gap:8px;">
+            <strong style="font-size:0.86rem;">${escapeHtml(t("lang.availableTitle"))} (${AVAILABLE_LANGUAGES.length})</strong>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">
+              ${AVAILABLE_LANGUAGES.map((l) => {
+                const cov = getLanguageCoverage(l.code);
+                const selected = l.code === activeLangCode;
+                return `
+                  <button type="button" class="demo-role-btn" data-quick-lang="${escapeHtml(l.code)}" style="${selected ? "border-color:var(--forest-800);background:var(--forest-50);" : ""}">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;">
+                      <strong>${escapeHtml(l.nativeName)}${l.nativeName !== l.name ? ` · ${escapeHtml(l.name)}` : ""}</strong>
+                      <span class="badge ${cov.complete ? "badge-ok" : "badge-warning"}" style="padding:2px 7px;font-size:0.72rem;">
+                        ${escapeHtml(cov.complete ? t("lang.completeBadge", { pct: cov.pct }) : t("lang.partialBadge", { pct: cov.pct, fallback: "English" }))}
+                      </span>
+                    </div>
+                    <span>${escapeHtml(l.bcp47)} · ${escapeHtml(l.dir === "rtl" ? t("lang.rtlTag") : t("lang.ltrTag"))}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </section>
+
         <section class="grid-2" style="margin-bottom:18px;">
           ${REPORT_CARDS.map(
             (rc) => `
@@ -128,13 +199,13 @@ export function renderReportsTeamView() {
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                   <h2>${escapeHtml(rc.title)}</h2>
-                  <span class="badge badge-demo">Includes Demo Label</span>
+                  <span class="badge badge-demo">${escapeHtml(t("demo.badge"))}</span>
                 </div>
                 <p class="page-subtitle" style="margin-top:4px;">${escapeHtml(rc.desc)}</p>
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                <a class="btn btn-primary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="pdf" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=pdf" download>Download PDF</a>
-                <a class="btn btn-secondary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="csv" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=csv" download>Download CSV</a>
+                <a class="btn btn-primary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="pdf" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=pdf" download>${escapeHtml(t("reports.downloadPdf"))}</a>
+                <a class="btn btn-secondary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="csv" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=csv" download>${escapeHtml(t("reports.downloadCsv"))}</a>
               </div>
             </article>
           `
@@ -144,27 +215,27 @@ export function renderReportsTeamView() {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2>Farm Measurement Units &amp; Notification Preferences</h2>
-              <p class="page-subtitle">Applies to all dashboards, maps, Find Cow distances, and exported reports.</p>
+              <h2>${escapeHtml(t("reports.farmPrefsTitle"))}</h2>
+              <p class="page-subtitle">${escapeHtml(t("reports.farmPrefsSub"))}</p>
             </div>
-            ${!isOwner ? `<span class="badge badge-neutral">Owner Managed</span>` : ""}
+            ${!isOwner ? `<span class="badge badge-neutral">${escapeHtml(t("common.viewOnly"))}</span>` : ""}
           </div>
           <div class="form-row-2">
             <div class="field">
-              <label for="rt-units">Measurement System</label>
+              <label for="rt-units">${escapeHtml(t("setup.unitsLabel"))}</label>
               <select id="rt-units" class="select" ${!isOwner || isOffline() ? "disabled" : ""}>
-                <option value="metric" ${farm.units === "metric" ? "selected" : ""}>Metric (km, ha, kg, L, °C)</option>
-                <option value="imperial" ${farm.units === "imperial" ? "selected" : ""}>Imperial (mi, ac, lb, gal, °F)</option>
+                <option value="metric" ${farm.units === "metric" ? "selected" : ""}>${escapeHtml(t("lang.unitsMetric"))}</option>
+                <option value="imperial" ${farm.units === "imperial" ? "selected" : ""}>${escapeHtml(t("lang.unitsImperial"))}</option>
               </select>
             </div>
             <div class="field">
-              <label for="rt-farm-loc">Farm Region / Location</label>
+              <label for="rt-farm-loc">${escapeHtml(t("setup.locationLabel"))}</label>
               <input id="rt-farm-loc" class="input" value="${escapeHtml(farm.location)}" ${!isOwner || isOffline() ? "disabled" : ""} />
             </div>
           </div>
           ${
             isOwner
-              ? `<div style="margin-top:12px;"><button type="button" class="btn btn-primary btn-sm" id="rt-save-settings" ${isOffline() ? "disabled" : ""}>Save Farm Preferences</button></div>`
+              ? `<div style="margin-top:12px;"><button type="button" class="btn btn-primary btn-sm" id="rt-save-settings" ${isOffline() ? "disabled" : ""}>${escapeHtml(t("reports.saveFarmPrefs"))}</button></div>`
               : ""
           }
         </section>
@@ -331,6 +402,25 @@ export function renderReportsTeamView() {
 }
 
 export function mountReportsTeamView(root) {
+  bindLanguageSelectors(root, (meta) => {
+    showToast(t("lang.changedToast", { name: meta.nativeName }));
+  });
+
+  root.querySelectorAll("[data-quick-lang]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const sel = root.querySelector("#settings-lang-select");
+      if (sel) {
+        sel.value = btn.dataset.quickLang;
+        sel.dispatchEvent(new Event("change"));
+      }
+    })
+  );
+
+  root.querySelector("#settings-user-units")?.addEventListener("change", (e) => {
+    setUserUnitsPref(e.target.value);
+    showToast(t("lang.unitsSavedToast"));
+  });
+
   root.querySelectorAll("[data-rt-tab]").forEach((btn) =>
     btn.addEventListener("click", () => {
       activeSubTab = btn.dataset.rtTab;
