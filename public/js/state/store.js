@@ -3,6 +3,7 @@
  */
 
 import { apiRequest, getBackendMode, isEffectivelyOffline, setSimulatedOffline } from "../services/apiClient.js";
+import { configureSupabase } from "../services/supabaseService.js";
 import { authService } from "../services/authService.js";
 import { loadOfflineItem, saveOfflineItem } from "../services/storageService.js";
 import { stepSimulatedTelemetry } from "../services/sensorService.js";
@@ -134,6 +135,7 @@ export async function bootApp() {
 
   try {
     const me = await authService.me();
+    if (me.supabase) configureSupabase(me.supabase);
     state.demoMode = Boolean(me.demoMode);
     state.standaloneDemo = Boolean(me.standaloneDemo) || getBackendMode() === "standalone";
     state.demoAccounts = me.demoAccounts || [];

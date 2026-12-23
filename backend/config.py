@@ -44,6 +44,34 @@ PORT = int(os.environ.get("PORT") or os.environ.get("HERDGUARD_PORT") or "8080")
 HOST = os.environ.get("HERDGUARD_HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 DEMO_MODE = os.environ.get("HERDGUARD_DEMO_MODE", "true").lower() in ("1", "true", "yes")
 
+# Optional .env.local loader (non-overriding; never exposes secret keys to client)
+def _load_dotenv_file(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+_load_dotenv_file(BASE_DIR / ".env.local")
+_load_dotenv_file(BASE_DIR / ".env")
+
+SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or os.environ.get("SUPABASE_URL") or ""
+SUPABASE_PUBLISHABLE_KEY = (
+    os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+    or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+    or ""
+)
+
 SESSION_COOKIE_NAME = "hg_session"
 SESSION_TTL_HOURS = 24 * 7
 RESET_CODE_TTL_MINUTES = 15

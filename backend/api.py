@@ -502,7 +502,12 @@ def handle_api_request(
     try:
         # ---- HEALTH CHECK ----
         if method == "GET" and path == "/api/health":
-            return json_resp(200, {"ok": True, "demoMode": config.DEMO_MODE, "serverTime": auth.iso_now()})
+            return json_resp(200, {
+                "ok": True,
+                "demoMode": config.DEMO_MODE,
+                "supabaseConfigured": bool(config.SUPABASE_URL and config.SUPABASE_PUBLISHABLE_KEY),
+                "serverTime": auth.iso_now(),
+            })
 
         # ---- AUTH ----
         if method == "GET" and path == "/api/auth/me":
@@ -511,6 +516,10 @@ def handle_api_request(
                 "user": user,
                 "demoMode": config.DEMO_MODE,
                 "demoAccounts": _demo_accounts_meta(conn),
+                "supabase": {
+                    "url": config.SUPABASE_URL,
+                    "publishableKey": config.SUPABASE_PUBLISHABLE_KEY,
+                } if config.SUPABASE_URL and config.SUPABASE_PUBLISHABLE_KEY else None,
             })
 
         if method == "POST" and path == "/api/auth/register":

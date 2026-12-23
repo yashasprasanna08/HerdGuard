@@ -5,13 +5,18 @@
  * in Supabase project fqnggonsrnyjofxsspbo.
  */
 
-const SUPABASE_URL =
+let SUPABASE_URL =
   (typeof window !== "undefined" && window.__HERDGUARD_SUPABASE__ && window.__HERDGUARD_SUPABASE__.url) ||
   "https://fqnggonsrnyjofxsspbo.supabase.co";
 
-const SUPABASE_PUBLISHABLE_KEY =
+let SUPABASE_PUBLISHABLE_KEY =
   (typeof window !== "undefined" && window.__HERDGUARD_SUPABASE__ && window.__HERDGUARD_SUPABASE__.publishableKey) ||
   "sb_publishable_c9xYz2r_D31I2TN-e9KlQQ_jhACKEW6";
+
+export function configureSupabase({ url, publishableKey } = {}) {
+  if (url) SUPABASE_URL = url.replace(/\/+$/, "");
+  if (publishableKey) SUPABASE_PUBLISHABLE_KEY = publishableKey;
+}
 
 const SESSION_KEY = "hg_supabase_session_v1";
 
