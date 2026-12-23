@@ -12,6 +12,7 @@ import {
   isOffline,
   locateAnimalOnMap,
   openDeviceDetail,
+  updateAlert,
   updateAnimal,
   createRecord,
   loadBootstrap,
@@ -21,6 +22,7 @@ import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { apiRequest } from "../services/apiClient.js";
 import { renderAnimalAvatar } from "../utils/cowArt.js";
 import { openFindCowModal } from "../components/findCowModal.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { confirmDialog, openModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
@@ -31,8 +33,10 @@ import {
   formatDate,
   formatDateTime,
   formatMilk,
+  formatRelativeTime,
   formatWeight,
   roleLabel,
+  severityBadge,
   statusBadge,
 } from "../utils/format.js";
 
@@ -254,6 +258,7 @@ function renderAnimalProfile(cow) {
   const units = state.activeFarm ? state.activeFarm.units : "metric";
   const collar = state.collars.find((c) => c.cattleId === cow.id);
   const history = state.records.filter((r) => r.cattleId === cow.id);
+  const activeAlerts = state.alerts.filter((a) => a.cattleId === cow.id && a.status === "active");
   const activeWithdrawals = history.filter(
     (r) =>
       (r.milkWithdrawalUntil && daysUntil(r.milkWithdrawalUntil) >= 0) ||
@@ -267,12 +272,47 @@ function renderAnimalProfile(cow) {
     <div style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
       <button type="button" class="btn btn-secondary btn-sm" id="herd-back-list">← All Cattle (${state.cattle.length})</button>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-sm" id="prof-navigate">Navigate to Animal</button>
         <button type="button" class="btn btn-soft btn-sm" id="prof-locate">Locate on Map</button>
         <button type="button" class="btn btn-secondary btn-sm" id="prof-find">Find Cow (Compass)</button>
         <button type="button" class="btn btn-secondary btn-sm" id="prof-followup">Assign Follow-up</button>
-        <button type="button" class="btn btn-primary btn-sm" id="prof-add-rec">+ Add Record</button>
+        <button type="button" class="btn ${activeAlerts.length > 0 ? "btn-secondary" : "btn-primary"} btn-sm" id="prof-add-rec">+ Add Record</button>
       </div>
     </div>
+
+    ${
+      activeAlerts.length > 0
+        ? `<section class="card" aria-label="Active alerts for ${escapeHtml(cow.earTag)} ${escapeHtml(cow.name)}" style="margin-bottom:16px;display:grid;gap:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>Active Alerts Requiring Response (${activeAlerts.length})</strong>
+              <span class="badge badge-demo">Simulated Telemetry</span>
+            </div>
+            ${activeAlerts
+              .map(
+                (a) => `
+                <article class="alert-card sev-${escapeHtml(a.severity)}" style="padding:12px 14px;">
+                  <div class="alert-top">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${severityBadge(a.severity)}
+                      <span class="badge badge-neutral">${escapeHtml(a.category.toUpperCase())}</span>
+                    </div>
+                    <span style="font-size:0.82rem;color:var(--ink-muted);">${formatRelativeTime(a.createdAt)}</span>
+                  </div>
+                  <div>
+                    <div style="font-weight:750;">${escapeHtml(a.title)}</div>
+                    <p style="font-size:0.88rem;color:var(--ink-secondary);margin-top:2px;">${escapeHtml(a.description)}</p>
+                  </div>
+                  <div class="alert-actions">
+                    <button type="button" class="btn btn-primary btn-sm" data-prof-nav-alert="${escapeHtml(a.id)}">Navigate to Animal</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-prof-ack-alert="${escapeHtml(a.id)}">Acknowledge</button>
+                  </div>
+                </article>
+              `
+              )
+              .join("")}
+          </section>`
+        : ""
+    }
 
     ${
       activeWithdrawals.length > 0
@@ -565,6 +605,19 @@ export function mountHerdView(root) {
       state.herdProfileId = null;
       notify();
     });
+    root.querySelector("#prof-navigate")?.addEventListener("click", () => {
+      const topAlert = state.alerts.find((a) => a.cattleId === cow.id && a.status === "active") || null;
+      openNavigateAnimalModal(cow, topAlert);
+    });
+    root.querySelectorAll("[data-prof-nav-alert]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const a = state.alerts.find((x) => x.id === btn.dataset.profNavAlert) || null;
+        openNavigateAnimalModal(cow, a);
+      })
+    );
+    root.querySelectorAll("[data-prof-ack-alert]").forEach((btn) =>
+      btn.addEventListener("click", () => updateAlert(btn.dataset.profAckAlert, { status: "acknowledged" }))
+    );
     root.querySelector("#prof-locate")?.addEventListener("click", () => locateAnimalOnMap(cow.id));
     root.querySelector("#prof-find")?.addEventListener("click", () => openFindCowModal(cow));
     root.querySelector("#prof-open-device")?.addEventListener("click", () => {

@@ -15,6 +15,7 @@ import {
 } from "../state/store.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { openModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
 import { daysUntil, escapeHtml, formatDate, formatRelativeTime } from "../utils/format.js";
@@ -164,8 +165,9 @@ export function renderReproView() {
                         <p style="font-size:0.9rem;color:var(--ink-secondary);">${escapeHtml(cow.repro.calvingSignal || "Isolated from herd with frequent lying-standing transitions.")}</p>
                         ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
-                          <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="calving">Log Calving</button>
-                          <button type="button" class="btn btn-soft btn-sm" data-rp-locate="${escapeHtml(cow.id)}">Locate on Map</button>
+                          <button type="button" class="btn btn-primary btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">Navigate to Animal</button>
+                          <button type="button" class="btn btn-soft btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="calving">Log Calving</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-rp-locate="${escapeHtml(cow.id)}">Locate on Map</button>
                           ${
                             alertObj && alertObj.status === "active"
                               ? `<button type="button" class="btn btn-secondary btn-sm" data-rp-ack="${escapeHtml(alertObj.id)}">Acknowledge</button>`
@@ -212,6 +214,7 @@ export function renderReproView() {
                         ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
                           <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="breeding">Record Breeding / AI</button>
+                          <button type="button" class="btn btn-soft btn-sm" data-rp-navigate="${escapeHtml(cow.id)}" data-rp-alert="${escapeHtml(alertObj ? alertObj.id : "")}">Navigate to Animal</button>
                           <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">Assign AI Follow-up</button>
                           ${
                             alertObj && alertObj.status === "active"
@@ -325,6 +328,15 @@ export function mountReproView(root) {
     b.addEventListener("click", () => {
       const cow = state.cattle.find((c) => c.id === b.dataset.rpRecord);
       openReproRecordModal(cow, b.dataset.rpRectype || "breeding");
+    })
+  );
+  root.querySelectorAll("[data-rp-navigate]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const cow = state.cattle.find((c) => c.id === b.dataset.rpNavigate);
+      const alertObj = b.dataset.rpAlert
+        ? state.alerts.find((a) => a.id === b.dataset.rpAlert)
+        : state.alerts.find((a) => a.cattleId === b.dataset.rpNavigate && a.status === "active");
+      openNavigateAnimalModal(cow, alertObj || null);
     })
   );
   root.querySelectorAll("[data-rp-locate]").forEach((b) =>

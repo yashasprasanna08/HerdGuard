@@ -4,6 +4,7 @@
  */
 
 import { openModal } from "./modal.js";
+import { openNavigateAnimalModal } from "./navigateAnimalModal.js";
 import { state } from "../state/store.js";
 import { bearingDegrees, cardinalDirection, getSensorCapabilities, haversineMeters } from "../services/sensorService.js";
 import { escapeHtml, formatDistance } from "../utils/format.js";
@@ -129,10 +130,21 @@ export function openFindCowModal(animal) {
         </div>
       </div>
     `,
-    footerHtml: `<button type="button" class="btn btn-primary" data-modal-close>Done</button>`,
-    onMount(panel) {
+    footerHtml: `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;width:100%;">
+        <button type="button" class="btn btn-soft" id="fc-open-gmaps">Navigate via Google Maps</button>
+        <button type="button" class="btn btn-primary" data-modal-close>Done</button>
+      </div>
+    `,
+    onMount(panel, close) {
       panelRef = panel;
       updateReadout();
+
+      panel.querySelector("#fc-open-gmaps")?.addEventListener("click", () => {
+        close();
+        const topAlert = state.alerts.find((a) => a.cattleId === animal.id && a.status === "active") || null;
+        openNavigateAnimalModal(animal, topAlert);
+      });
 
       const slider = panel.querySelector("#fc-heading-slider");
       slider.addEventListener("input", () => {

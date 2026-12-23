@@ -8,6 +8,7 @@
 import { state, locateAnimalOnMap, openAnimalProfile, openDeviceDetail, updateAlert, notify } from "../state/store.js";
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
 import { escapeHtml, formatRelativeTime, formatTemp } from "../utils/format.js";
 
 let inspectedCowId = null;
@@ -119,13 +120,18 @@ export function renderHealthView() {
                       <div style="font-size:0.82rem;color:var(--warn-text);font-weight:600;">
                         Next step: Visually inspect the animal and consult your veterinarian if signs persist.
                       </div>
+                      ${(() => {
+                        const cl = a.cattleId ? state.collars.find((c) => c.cattleId === a.cattleId) : null;
+                        return cl ? renderDeviceFreshnessStrip(cl, { compact: true }) : "";
+                      })()}
                       <div class="alert-actions">
+                        <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-alert="${escapeHtml(a.id)}">Navigate to Animal</button>
                         <button type="button" class="btn btn-soft btn-sm" data-hl-inspect="${escapeHtml(a.cattleId)}">Compare Baseline</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-hl-profile="${escapeHtml(a.cattleId)}">Open Profile</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(a.cattleId)}">Locate</button>
                         ${
                           a.status === "active"
-                            ? `<button type="button" class="btn btn-primary btn-sm" data-hl-ack="${escapeHtml(a.id)}">Acknowledge</button>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-hl-ack="${escapeHtml(a.id)}">Acknowledge</button>`
                             : `<span class="badge badge-ok">Acknowledged</span>`
                         }
                         <button type="button" class="btn btn-secondary btn-sm" data-hl-vet="${escapeHtml(a.id)}">Assign Vet Check</button>
@@ -221,7 +227,8 @@ export function renderHealthView() {
             }
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" data-hl-profile="${escapeHtml(selectedCow.id)}">Open Profile &amp; Log Record</button>
+              <button type="button" class="btn btn-primary btn-sm" data-hl-navigate-cow="${escapeHtml(selectedCow.id)}">Navigate to Animal</button>
+              <button type="button" class="btn btn-soft btn-sm" data-hl-profile="${escapeHtml(selectedCow.id)}">Open Profile &amp; Log Record</button>
               <button type="button" class="btn btn-secondary btn-sm" data-hl-locate="${escapeHtml(selectedCow.id)}">Locate on Map</button>
             </div>
           `
@@ -285,6 +292,20 @@ export function mountHealthView(root) {
       inspectedCowId = b.dataset.hlInspect;
       notify();
       root.querySelector("#hl-cow-select")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    })
+  );
+  root.querySelectorAll("[data-hl-navigate-alert]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const a = state.alerts.find((x) => x.id === b.dataset.hlNavigateAlert);
+      const cow = a && a.cattleId ? state.cattle.find((c) => c.id === a.cattleId) : null;
+      openNavigateAnimalModal(cow, a || null);
+    })
+  );
+  root.querySelectorAll("[data-hl-navigate-cow]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const cow = state.cattle.find((c) => c.id === b.dataset.hlNavigateCow);
+      const a = state.alerts.find((x) => x.cattleId === b.dataset.hlNavigateCow && x.status === "active") || null;
+      openNavigateAnimalModal(cow, a);
     })
   );
   root.querySelectorAll("[data-hl-profile]").forEach((b) =>

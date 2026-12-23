@@ -1,4 +1,4 @@
-const CACHE_NAME = "herdguard-shell-v4";
+const CACHE_NAME = "herdguard-shell-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const APP_SHELL = [
   "./js/services/supabaseService.js",
   "./js/services/deviceProviderService.js",
   "./js/services/mapService.js",
+  "./js/services/navigationService.js",
   "./js/services/notificationService.js",
   "./js/services/sensorService.js",
   "./js/services/storageService.js",
@@ -25,6 +26,7 @@ const APP_SHELL = [
   "./js/components/shell.js",
   "./js/components/liveMap.js",
   "./js/components/findCowModal.js",
+  "./js/components/navigateAnimalModal.js",
   "./js/components/animalDrawer.js",
   "./js/components/deviceBadge.js",
   "./js/views/authView.js",

@@ -11,6 +11,9 @@ import { LiveMapController } from "../components/liveMap.js";
 import { CHANNEL_INTEGRATION_INFO, requestBrowserNotificationPermission } from "../services/notificationService.js";
 import { confirmDialog, openModal } from "../components/modal.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
+import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
+import { alertNeedsOnSiteResponse } from "../services/navigationService.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatArea, formatRelativeTime, severityBadge } from "../utils/format.js";
 
@@ -347,11 +350,16 @@ export function renderFencingView() {
                         <span><strong>${escapeHtml(a.earTag)} ${escapeHtml(a.animalName)}</strong></span>
                         <span>${escapeHtml(a.locationText)}</span>
                       </div>
+                      ${(() => {
+                        const cl = a.cattleId ? state.collars.find((c) => c.cattleId === a.cattleId) : null;
+                        return cl ? renderDeviceFreshnessStrip(cl, { compact: true }) : "";
+                      })()}
                       <div class="alert-actions">
+                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-sec-navigate="${escapeHtml(a.id)}">Navigate to Animal</button>` : ""}
                         ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-sec-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}
                         ${
                           a.status === "active"
-                            ? `<button type="button" class="btn btn-primary btn-sm" data-sec-ack="${escapeHtml(a.id)}">Acknowledge</button>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm" data-sec-ack="${escapeHtml(a.id)}">Acknowledge</button>`
                             : `<span class="badge badge-ok">Acknowledged by ${escapeHtml(a.acknowledgedBy || "Team")}</span>`
                         }
                         <button type="button" class="btn btn-secondary btn-sm" data-sec-followup="${escapeHtml(a.id)}">Assign Follow-up</button>
@@ -524,6 +532,13 @@ export function mountFencingView(root) {
     });
   });
 
+  root.querySelectorAll("[data-sec-navigate]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const a = state.alerts.find((x) => x.id === b.dataset.secNavigate);
+      const cow = a && a.cattleId ? state.cattle.find((c) => c.id === a.cattleId) : null;
+      openNavigateAnimalModal(cow, a || null);
+    })
+  );
   root.querySelectorAll("[data-sec-locate]").forEach((b) =>
     b.addEventListener("click", () => locateAnimalOnMap(b.dataset.secLocate))
   );

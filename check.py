@@ -205,6 +205,16 @@ class HerdGuardVerificationTests(unittest.TestCase):
                 continue
             self.assertTrue((public_dir / clean).exists(), f"sw.js missing asset: {asset}")
 
+        # Verify Google Maps navigation URL builder requires no API key and properly uses official Maps URLs
+        nav_svc = (public_dir / "js" / "services" / "navigationService.js").read_text(encoding="utf-8")
+        self.assertIn("https://www.google.com/maps/dir/?", nav_svc)
+        self.assertNotIn("AIza", nav_svc, "Google Maps API key should not be required or embedded")
+        self.assertIn("URLSearchParams", nav_svc)
+        nav_modal = (public_dir / "js" / "components" / "navigateAnimalModal.js").read_text(encoding="utf-8")
+        self.assertIn("Static Destination Snapshot", nav_modal)
+        self.assertIn("Simulated Demo Location", nav_modal)
+        self.assertIn("Copy Coordinates", nav_modal)
+
         # Verify deployment config files parse cleanly
         vercel_cfg = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
         self.assertEqual(vercel_cfg.get("outputDirectory"), "public")

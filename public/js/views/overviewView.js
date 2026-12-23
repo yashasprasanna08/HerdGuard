@@ -16,6 +16,8 @@ import {
   notify,
 } from "../state/store.js";
 import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
+import { alertNeedsOnSiteResponse } from "../services/navigationService.js";
 import { apiRequest } from "../services/apiClient.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { showToast } from "../components/toast.js";
@@ -174,8 +176,9 @@ export function renderOverviewView() {
                       })()}
 
                       <div class="alert-actions">
-                        ${a.cattleId ? `<button type="button" class="btn btn-primary btn-sm" data-ov-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}
-                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-ov-profile="${escapeHtml(a.cattleId)}">Open Profile</button>` : ""}
+                        ${alertNeedsOnSiteResponse(a) ? `<button type="button" class="btn btn-primary btn-sm" data-ov-navigate="${escapeHtml(a.id)}">Navigate to Animal</button>` : ""}
+                        ${a.cattleId ? `<button type="button" class="btn btn-soft btn-sm" data-ov-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}
+                        ${a.cattleId ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-profile="${escapeHtml(a.cattleId)}">Open Profile</button>` : ""}
                         ${
                           a.status === "active"
                             ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-ack="${escapeHtml(a.id)}">Acknowledge</button>`
@@ -298,6 +301,13 @@ export function mountOverviewView(root) {
     b.addEventListener("click", () => {
       alertFilter = b.dataset.alertFilter;
       notify();
+    })
+  );
+  root.querySelectorAll("[data-ov-navigate]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const a = state.alerts.find((x) => x.id === b.dataset.ovNavigate);
+      const cow = a && a.cattleId ? state.cattle.find((c) => c.id === a.cattleId) : null;
+      openNavigateAnimalModal(cow, a || null);
     })
   );
   root.querySelectorAll("[data-ov-locate]").forEach((b) =>

@@ -18,6 +18,7 @@ import {
 } from "../utils/format.js";
 import { renderAnimalAvatar } from "../utils/cowArt.js";
 import { openFindCowModal } from "./findCowModal.js";
+import { openNavigateAnimalModal } from "./navigateAnimalModal.js";
 import { openModal } from "./modal.js";
 
 export function openAssignFollowupModal(animal, alertObj = null) {
@@ -178,7 +179,10 @@ export function renderAnimalDrawerHtml(animal) {
                 <div class="alert-card sev-${escapeHtml(a.severity)}" style="padding:10px 12px;">
                   <div class="alert-top">
                     ${severityBadge(a.severity)}
-                    <button type="button" class="btn btn-sm btn-primary" data-drawer-ack="${escapeHtml(a.id)}">Acknowledge</button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-sm btn-primary" data-drawer-navigate-alert="${escapeHtml(a.id)}">Navigate</button>
+                      <button type="button" class="btn btn-sm btn-secondary" data-drawer-ack="${escapeHtml(a.id)}">Acknowledge</button>
+                    </div>
                   </div>
                   <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(a.title)}</div>
                   <div style="font-size:0.82rem;color:var(--ink-secondary);">${escapeHtml(a.signalDetail || a.description)}</div>
@@ -192,9 +196,10 @@ export function renderAnimalDrawerHtml(animal) {
       }
 
       <div style="display:grid;gap:8px;">
-        <button type="button" class="btn btn-primary btn-block" data-drawer-profile="${escapeHtml(animal.id)}">Open Full Animal Profile</button>
+        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-primary" : "btn-soft"} btn-block" data-drawer-navigate="${escapeHtml(animal.id)}">Navigate to Animal (Google Maps)</button>
+        <button type="button" class="btn ${animalAlerts.length > 0 ? "btn-soft" : "btn-primary"} btn-block" data-drawer-profile="${escapeHtml(animal.id)}">Open Full Animal Profile</button>
         <div class="form-row-2">
-          <button type="button" class="btn btn-soft" data-drawer-find="${escapeHtml(animal.id)}">Find Cow (Compass)</button>
+          <button type="button" class="btn btn-secondary" data-drawer-find="${escapeHtml(animal.id)}">Find Cow (Compass)</button>
           <button type="button" class="btn btn-secondary" data-drawer-followup="${escapeHtml(animal.id)}">Assign Follow-up</button>
         </div>
       </div>
@@ -226,6 +231,19 @@ export function bindAnimalDrawerEvents(root, animal, { onClose, onTrailRange }) 
 
   const devBtn = root.querySelector("[data-drawer-device]");
   if (devBtn) devBtn.addEventListener("click", () => openDeviceDetail(devBtn.dataset.drawerDevice));
+
+  const navBtn = root.querySelector("[data-drawer-navigate]");
+  if (navBtn && animal) {
+    const topAlert = state.alerts.find((a) => a.cattleId === animal.id && a.status === "active") || null;
+    navBtn.addEventListener("click", () => openNavigateAnimalModal(animal, topAlert));
+  }
+
+  root.querySelectorAll("[data-drawer-navigate-alert]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const a = state.alerts.find((x) => x.id === btn.dataset.drawerNavigateAlert) || null;
+      openNavigateAnimalModal(animal, a);
+    });
+  });
 
   const findBtn = root.querySelector("[data-drawer-find]");
   if (findBtn && animal) findBtn.addEventListener("click", () => openFindCowModal(animal));
