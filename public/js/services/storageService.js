@@ -82,3 +82,27 @@ export async function clearOfflineItem(key) {
     });
   } catch {}
 }
+
+/** Purge all cached user/farm offline snapshots, pending queues, and sync conflicts
+ * on sign-out or when a different user account signs in. Preserves language/unit preferences.
+ */
+export async function clearAllOfflineUserData() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LS_PREFIX)) toRemove.push(k);
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {}
+  try {
+    const db = await openDb();
+    if (!db) return;
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}

@@ -49,6 +49,7 @@ export default {
 
   // Connectivity, Topbar & Demo Strip
   "sync.online": "Online · Synced {time}",
+  "sync.reconnecting": "Reconnecting & syncing…",
   "sync.browserDemo": "Browser Demo · Saved {time}",
   "sync.offlineCached": "Offline · Cached",
   "sync.offlinePending": "Offline · {count} pending",
@@ -402,4 +403,22 @@ export default {
   "navModal.openDirectionsBtn": "Open Directions in Google Maps",
   "navModal.navLastKnownBtn": "Navigate to Last Known Location",
   "navModal.confirmLastKnown": "I understand this location may be outdated — navigate to the last known coordinates anyway",
+
+  // Installable PWA
+  "pwa.installBtn": "Install App",
+  "pwa.installNowBtn": "Install HerdGuard",
+  "pwa.installedBadge": "Installed App",
+  "pwa.installedDesc": "HerdGuard is currently running as an installed standalone Progressive Web App on this device.",
+  "pwa.modalTitle": "Install HerdGuard App",
+  "pwa.modalSubtitle": "Progressive Web App (PWA) for phone, tablet, and desktop",
+  "pwa.readyTitle": "Ready to install:",
+  "pwa.readyDesc": "Your browser supports one-tap installation. Click “Install HerdGuard” below to add it to your home screen or desktop.",
+  "pwa.menuHint": "Use your browser’s menu steps below to install HerdGuard on this device.",
+  "pwa.installedToast": "HerdGuard installed! You can now open it from your home screen or apps list.",
+  "pwa.dismissedToast": "Installation skipped — you can install HerdGuard anytime from the menu or Settings.",
+  "pwa.updateBtn": "Update App",
+  "pwa.settingsTitle": "Installable App (PWA) & Offline Cache",
+  "pwa.settingsSub": "Install HerdGuard directly from your browser for full-screen standalone use and offline access.",
+  "pwa.offlineBanner": "You are offline — showing cached herd profiles and records. Any edits are queued locally and will sync automatically when reconnected.",
+  "pwa.reconnectingBanner": "Connection restored — reconnecting and syncing queued changes…",
 };

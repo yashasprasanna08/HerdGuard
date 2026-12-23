@@ -20,6 +20,8 @@ import {
   t,
 } from "../i18n/index.js";
 import { openModal } from "../components/modal.js";
+import { openInstallAppModal } from "../components/installModal.js";
+import { getPwaState } from "../services/pwaService.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatDateTime, roleLabel } from "../utils/format.js";
 
@@ -105,6 +107,7 @@ export function renderReportsTeamView() {
   const fallback = getFallbackNotice();
   const activeLangCode = getLanguageCode();
   const userUnitsPref = getUserUnitsPref();
+  const pwa = getPwaState();
   const farmUnitsLabel = farm && farm.units === "imperial" ? t("lang.unitsImperial") : t("lang.unitsMetric");
   const filteredAudits = state.auditLogs.filter((a) => {
     const q = auditSearch.trim().toLowerCase();
@@ -189,6 +192,29 @@ export function renderReportsTeamView() {
                 `;
               }).join("")}
             </div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:18px;display:grid;gap:12px;" aria-label="${escapeHtml(t("pwa.settingsTitle"))}">
+          <div class="card-header" style="margin-bottom:0;">
+            <div>
+              <h2>📱 ${escapeHtml(t("pwa.settingsTitle"))}</h2>
+              <p class="page-subtitle">${escapeHtml(t("pwa.settingsSub"))}</p>
+            </div>
+            <span class="badge ${pwa.isInstalled ? "badge-ok" : "badge-info"}">${escapeHtml(pwa.isInstalled ? t("pwa.installedBadge") : "Progressive Web App")}</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <span class="badge ${pwa.isSecureContext ? "badge-ok" : "badge-warning"}">${pwa.isSecureContext ? "HTTPS / Secure Context Ready" : "HTTPS Required to Publish"}</span>
+            <span class="badge ${pwa.swStatus === "ready" || pwa.swStatus === "update_waiting" ? "badge-ok" : "badge-neutral"}">Service Worker: ${escapeHtml(pwa.swStatus)}</span>
+            <span class="badge badge-neutral">Sign-out clears cached farm data</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+            <span style="font-size:0.84rem;color:var(--ink-secondary);">
+              Installable directly from your browser on phones, tablets, and computers — not distributed as a native app-store app unless packaged separately.
+            </span>
+            <button type="button" class="btn ${pwa.canPromptInstall ? "btn-primary" : "btn-soft"} btn-sm" id="rt-install-pwa">
+              ${pwa.isInstalled ? escapeHtml(t("pwa.installedBadge")) : `⬇ ${escapeHtml(t("pwa.installBtn"))}`}
+            </button>
           </div>
         </section>
 
@@ -420,6 +446,8 @@ export function mountReportsTeamView(root) {
     setUserUnitsPref(e.target.value);
     showToast(t("lang.unitsSavedToast"));
   });
+
+  root.querySelector("#rt-install-pwa")?.addEventListener("click", () => openInstallAppModal());
 
   root.querySelectorAll("[data-rt-tab]").forEach((btn) =>
     btn.addEventListener("click", () => {

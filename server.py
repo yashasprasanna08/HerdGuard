@@ -75,13 +75,18 @@ def create_server(host: str = config.HOST, port: int = config.PORT, db_path: Pat
 
             ctype, _ = mimetypes.guess_type(str(target))
             ctype = ctype or "application/octet-stream"
-            if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            if target.name == "manifest.json":
+                ctype = "application/manifest+json; charset=utf-8"
+            elif ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
                 ctype += "; charset=utf-8"
 
             data = target.read_bytes()
             headers = {"Content-Type": ctype, "Cache-Control": "no-cache"}
             if target.name == "sw.js":
                 headers["Service-Worker-Allowed"] = "/"
+                headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            elif target.suffix == ".png" or target.suffix == ".svg":
+                headers["Cache-Control"] = "public, max-age=86400"
             self._send_bytes(200, headers, data, head_only=head_only)
 
         def do_HEAD(self) -> None:

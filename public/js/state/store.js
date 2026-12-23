@@ -6,7 +6,7 @@ import { apiRequest, getBackendMode, isEffectivelyOffline, setSimulatedOffline }
 import { configureSupabase } from "../services/supabaseService.js";
 import { configureMapProvider } from "../services/mapService.js";
 import { authService } from "../services/authService.js";
-import { loadOfflineItem, saveOfflineItem } from "../services/storageService.js";
+import { clearAllOfflineUserData, loadOfflineItem, saveOfflineItem } from "../services/storageService.js";
 import { stepSimulatedTelemetry } from "../services/sensorService.js";
 import { showToast } from "../components/toast.js";
 
@@ -55,6 +55,7 @@ export const state = {
   // Connectivity & Offline Sync
   simulatedOffline: false,
   browserOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+  reconnecting: false,
   lastSyncAt: null,
   pendingQueue: [],
   syncConflicts: [],
@@ -81,11 +82,46 @@ export function can(permission) {
   return Boolean(state.user && state.user.permissions && state.user.permissions[permission]);
 }
 
+function sanitizeUserForOfflineCache(user) {
+  if (!user) return null;
+  // Never persist passwords, auth tokens, or sensitive credentials in offline storage
+  return {
+    id: user.id,
+    name: user.name,
+    role: user.role,
+    activeFarmId: user.activeFarmId || null,
+    onboardingComplete: Boolean(user.onboardingComplete),
+    permissions: user.permissions ? { ...user.permissions } : {},
+  };
+}
+
+function notifySwClearUserCaches() {
+  try {
+    if (typeof navigator !== "undefined" && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: "CLEAR_USER_CACHES" });
+    }
+  } catch {}
+}
+
+async function ensureOfflineOwnerMatches(userId) {
+  if (!userId) return;
+  const cachedOwner = await loadOfflineItem("cached_user_id", null);
+  if (cachedOwner && cachedOwner !== userId) {
+    // Account changed — purge prior user's cached farm data & pending edits
+    await clearAllOfflineUserData();
+    notifySwClearUserCaches();
+    state.pendingQueue = [];
+    state.syncConflicts = [];
+  }
+  await saveOfflineItem("cached_user_id", userId);
+}
+
 async function persistSnapshot() {
-  if (!state.activeFarm) return;
+  if (!state.activeFarm || !state.user) return;
   const snapshot = {
     savedAt: new Date().toISOString(),
-    user: state.user,
+    userId: state.user.id,
+    user: sanitizeUserForOfflineCache(state.user),
     farms: state.farms,
     activeFarm: state.activeFarm,
     cattle: state.cattle,
@@ -98,6 +134,7 @@ async function persistSnapshot() {
     team: state.team,
     auditLogs: state.auditLogs,
   };
+  await saveOfflineItem("cached_user_id", state.user.id);
   await saveOfflineItem("last_snapshot", snapshot);
   await saveOfflineItem("pending_queue", state.pendingQueue);
   await saveOfflineItem("sync_conflicts", state.syncConflicts);
@@ -119,19 +156,36 @@ export async function bootApp() {
   state.error = null;
   state.pendingQueue = (await loadOfflineItem("pending_queue", [])) || [];
   state.syncConflicts = (await loadOfflineItem("sync_conflicts", [])) || [];
+
+  // Honor PWA manifest shortcut hash routes (#map, #devices, #herd, etc.)
+  const hashRoute = (typeof location !== "undefined" ? location.hash.replace(/^#/, "") : "").trim();
+  if (["overview", "map", "fencing", "health", "repro", "herd", "devices", "diagnostics", "reports"].includes(hashRoute)) {
+    state.route = hashRoute;
+  }
   notify();
 
   if (!networkListenersBound) {
     networkListenersBound = true;
-    window.addEventListener("online", () => {
+    window.addEventListener("online", async () => {
       state.browserOnline = true;
+      state.reconnecting = true;
       notify();
-      if (!state.simulatedOffline && state.pendingQueue.length > 0) {
-        syncPendingChanges();
+      try {
+        if (!state.simulatedOffline && state.user) {
+          if (state.pendingQueue.length > 0) {
+            await syncPendingChanges();
+          } else {
+            await loadBootstrap(state.activeFarm ? state.activeFarm.id : null);
+          }
+        }
+      } finally {
+        state.reconnecting = false;
+        notify();
       }
     });
     window.addEventListener("offline", () => {
       state.browserOnline = false;
+      state.reconnecting = false;
       notify();
       showToast("Connection lost — HerdGuard switched to offline cached mode.", "warning");
     });
@@ -146,7 +200,13 @@ export async function bootApp() {
     state.demoAccounts = me.demoAccounts || [];
     state.user = me.user || null;
     if (state.user) {
+      await ensureOfflineOwnerMatches(state.user.id);
       await loadBootstrap();
+    } else {
+      // Signed out on server — clear any lingering cached farm snapshot from a prior session
+      await clearAllOfflineUserData();
+      state.pendingQueue = [];
+      state.syncConflicts = [];
     }
   } catch (err) {
     // Attempt offline cached restoration if server unreachable
@@ -184,6 +244,9 @@ export async function loadBootstrap(farmId = null) {
   try {
     const qs = farmId ? `?farmId=${encodeURIComponent(farmId)}` : "";
     const data = await apiRequest(`/api/bootstrap${qs}`);
+    if (data.user && data.user.id) {
+      await ensureOfflineOwnerMatches(data.user.id);
+    }
     state.user = data.user;
     state.farms = data.farms || [];
     state.activeFarm = data.activeFarm || null;
@@ -272,15 +335,23 @@ export async function selectFarm(farmId) {
 export async function toggleSimulatedOffline() {
   state.simulatedOffline = !state.simulatedOffline;
   setSimulatedOffline(state.simulatedOffline);
-  notify();
   if (state.simulatedOffline) {
+    state.reconnecting = false;
+    notify();
     showToast("Offline mode simulated. Edits will queue locally until reconnected.", "warning");
   } else {
-    showToast("Connectivity restored. Checking pending sync queue…", "success");
-    if (state.pendingQueue.length > 0) {
-      await syncPendingChanges();
-    } else {
-      await loadBootstrap(state.activeFarm ? state.activeFarm.id : null);
+    state.reconnecting = true;
+    notify();
+    showToast("Reconnecting — checking pending sync queue…", "info");
+    try {
+      if (state.pendingQueue.length > 0) {
+        await syncPendingChanges();
+      } else {
+        await loadBootstrap(state.activeFarm ? state.activeFarm.id : null);
+      }
+    } finally {
+      state.reconnecting = false;
+      notify();
     }
   }
 }
@@ -511,11 +582,31 @@ export async function logoutUser() {
       await authService.logout();
     }
   } catch {}
+  // Clear all cached farm data, pending sync edits, and user caches on sign-out
+  await clearAllOfflineUserData();
+  notifySwClearUserCaches();
   state.user = null;
   state.activeFarm = null;
   state.farms = [];
+  state.cattle = [];
+  state.collars = [];
+  state.collarAssignments = [];
+  state.alerts = [];
+  state.zones = [];
+  state.records = [];
+  state.followups = [];
+  state.team = [];
+  state.auditLogs = [];
+  state.pendingQueue = [];
+  state.syncConflicts = [];
+  state.lastSyncAt = null;
+  state.selectedAnimalId = null;
+  state.herdProfileId = null;
+  state.selectedDeviceId = null;
   state.showSetupWizard = false;
   state.userMenuOpen = false;
+  state.notifPanelOpen = false;
+  state.mobileDrawerOpen = false;
   notify();
-  showToast("Signed out of HerdGuard.");
+  showToast("Signed out safely and cleared cached farm data from this device.");
 }

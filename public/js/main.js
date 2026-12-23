@@ -4,6 +4,7 @@
 
 import { state, subscribe, notify, bootApp } from "./state/store.js";
 import { applyDocumentLocale, onLocaleChange, t } from "./i18n/index.js";
+import { initPwa, onPwaChange } from "./services/pwaService.js";
 import { renderShell, bindShellEvents } from "./components/shell.js";
 import { renderAuthView, mountAuthView } from "./views/authView.js";
 import { renderSetupView, mountSetupView } from "./views/setupView.js";
@@ -154,11 +155,6 @@ function renderApp() {
 
 subscribe(renderApp);
 onLocaleChange(() => notify());
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
-}
-
+onPwaChange(() => notify());
+initPwa();
 bootApp();

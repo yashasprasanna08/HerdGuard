@@ -1,9 +1,63 @@
 {
-  "name": "HerdGuard Cattle Monitoring",
+  "id": "/",
+  "name": "HerdGuard — Cattle Monitoring & Theft Prevention",
   "short_name": "HerdGuard",
-  "description": "Outdoor-ready cattle monitoring, virtual fencing, health indicators, and offline herd records.",
+  "description": "Outdoor-ready Progressive Web App for cattle location monitoring, virtual fencing, health indicators, and offline herd records.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#F6F3EB",
-  "theme_color": "#1D3C2C"
+  "theme_color": "#1D3C2C",
+  "categories": ["productivity", "utilities", "agriculture"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Earth Map",
+      "short_name": "Live Map",
+      "description": "View cattle GPS pins on the real Earth map",
+      "url": "./#map",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "GPS Collar Devices",
+      "short_name": "Devices",
+      "description": "Inspect and manage connected GPS collars",
+      "url": "./#devices",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Herd & Health Records",
+      "short_name": "Herd",
+      "description": "Open animal profiles and health records",
+      "url": "./#herd",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
 }

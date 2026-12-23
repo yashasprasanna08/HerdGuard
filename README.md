@@ -37,7 +37,11 @@ Then open **http://127.0.0.1:8080** in your browser.
 python check.py
 ```
 
-## Cloud & Static Deployment
+## Cloud, Static & Installable PWA Deployment
+
+HerdGuard is an **installable Progressive Web App (PWA)** with a complete web app manifest (`public/manifest.json`), PNG/maskable/Apple icons (`public/icons/`), an HTTPS-ready Service Worker (`public/sw.js`), an in-app **Install App** prompt and browser menu guide, clear offline/reconnecting sync states, and automatic local farm-data cleanup on sign-out or account change.
+
+For full HTTPS hosting, security headers, browser install verification, and optional future app-store packaging guidance, see **[docs/PWA_PUBLISHING.md](docs/PWA_PUBLISHING.md)**.
 
 HerdGuard is configured to run cleanly across both backend PaaS hosts and static frontends:
 

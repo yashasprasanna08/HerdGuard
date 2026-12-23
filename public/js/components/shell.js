@@ -17,6 +17,8 @@ import {
 } from "../state/store.js";
 import { escapeHtml, formatRelativeTime, roleLabel, severityBadge } from "../utils/format.js";
 import { bindLanguageSelectors, getEffectiveUnits, renderLanguageSelectHtml, t } from "../i18n/index.js";
+import { applyServiceWorkerUpdate, getPwaState } from "../services/pwaService.js";
+import { openInstallAppModal } from "./installModal.js";
 import { openNavigateAnimalModal } from "./navigateAnimalModal.js";
 import { showToast } from "./toast.js";
 import { openModal } from "./modal.js";
@@ -85,11 +87,15 @@ export function renderShell(innerHtml) {
   const pendingCount = state.pendingQueue.length;
   const conflictCount = state.syncConflicts.length;
 
+  const pwa = getPwaState();
   let syncClass = "";
   let syncLabel = state.standaloneDemo
     ? t("sync.browserDemo", { time: formatRelativeTime(state.lastSyncAt) })
     : t("sync.online", { time: formatRelativeTime(state.lastSyncAt) });
-  if (conflictCount > 0) {
+  if (state.reconnecting || state.syncing) {
+    syncClass = "offline";
+    syncLabel = t("sync.reconnecting");
+  } else if (conflictCount > 0) {
     syncClass = "conflict";
     syncLabel = t("sync.conflict", { count: conflictCount });
   } else if (offline) {
@@ -139,6 +145,16 @@ export function renderShell(innerHtml) {
           </div>
 
           <div class="topbar-right">
+            ${
+              pwa.hasUpdate
+                ? `<button type="button" class="btn btn-sm btn-primary" style="min-height:40px;" data-action="apply-sw-update">↻ ${escapeHtml(t("pwa.updateBtn"))}</button>`
+                : ""
+            }
+            ${
+              !pwa.isInstalled
+                ? `<button type="button" class="btn btn-sm ${pwa.canPromptInstall ? "btn-primary" : "btn-soft"}" style="min-height:40px;" data-action="install-pwa" aria-label="${escapeHtml(t("pwa.installBtn"))}">⬇ ${escapeHtml(t("pwa.installBtn"))}</button>`
+                : ""
+            }
             ${renderLanguageSelectHtml({ id: "topbar-lang-select", compact: true })}
 
             <button type="button" class="sync-pill ${syncClass}" data-action="sync-status-click" title="${escapeHtml(syncLabel)}">
@@ -171,6 +187,11 @@ export function renderShell(innerHtml) {
                       ${renderLanguageSelectHtml({ id: "menu-lang-select" })}
                     </div>
                     <button type="button" class="btn btn-soft btn-sm btn-block" data-action="open-lang-settings" role="menuitem">${escapeHtml(t("topbar.languageSettings"))}</button>
+                    ${
+                      !pwa.isInstalled
+                        ? `<button type="button" class="btn btn-secondary btn-sm btn-block" data-action="install-pwa" role="menuitem">⬇ ${escapeHtml(t("pwa.installBtn"))}</button>`
+                        : `<div style="text-align:center;"><span class="badge badge-ok">${escapeHtml(t("pwa.installedBadge"))}</span></div>`
+                    }
                     <button type="button" class="btn btn-secondary btn-sm btn-block" data-action="open-setup-wizard" role="menuitem">${escapeHtml(t("topbar.setupAnotherFarm"))}</button>
                     <button type="button" class="btn btn-secondary btn-sm btn-block" data-action="toggle-offline-sim" role="menuitem">
                       ${escapeHtml(state.simulatedOffline ? t("topbar.goOnline") : t("topbar.simOffline"))}
@@ -183,6 +204,19 @@ export function renderShell(innerHtml) {
             </div>
           </div>
         </header>
+
+        ${
+          offline || state.reconnecting || state.syncing
+            ? `<div class="hg-map-inline-banner ${offline ? "is-warn" : "is-info"}" role="status" aria-live="polite" style="padding:10px 18px;">
+                <span><strong>${escapeHtml(offline ? t("status.offline") : t("sync.reconnecting"))}</strong> — ${escapeHtml(offline ? t("pwa.offlineBanner") : t("pwa.reconnectingBanner"))}</span>
+                ${
+                  offline && state.simulatedOffline
+                    ? `<button type="button" class="btn btn-sm btn-secondary" style="min-height:34px;" data-action="toggle-offline-sim">${escapeHtml(t("topbar.goOnline"))}</button>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
 
         <div class="demo-strip" role="note">
           <div>
@@ -357,6 +391,17 @@ export function bindShellEvents(root) {
         navigate("diagnostics");
       }
     })
+  );
+
+  root.querySelectorAll("[data-action='install-pwa']").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.userMenuOpen = false;
+      openInstallAppModal();
+    })
+  );
+
+  root.querySelectorAll("[data-action='apply-sw-update']").forEach((b) =>
+    b.addEventListener("click", () => applyServiceWorkerUpdate())
   );
 
   root.querySelectorAll("[data-action='open-lang-settings']").forEach((b) =>

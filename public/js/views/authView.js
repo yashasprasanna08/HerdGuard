@@ -5,6 +5,8 @@
 import { state, loadBootstrap, notify } from "../state/store.js";
 import { authService } from "../services/authService.js";
 import { bindLanguageSelectors, getFallbackNotice, renderLanguageSelectHtml, t } from "../i18n/index.js";
+import { getPwaState } from "../services/pwaService.js";
+import { openInstallAppModal } from "../components/installModal.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml } from "../utils/format.js";
 
@@ -16,6 +18,7 @@ let resetDemoCode = "";
 
 export function renderAuthView() {
   const fallback = getFallbackNotice();
+  const pwa = getPwaState();
   return `
     <div class="auth-page">
       <section class="auth-hero">
@@ -54,7 +57,14 @@ export function renderAuthView() {
         <div class="auth-card">
           <div class="lang-bar">
             <label for="auth-lang-select" style="font-size:0.86rem;font-weight:750;color:var(--forest-900);">🌐 ${escapeHtml(t("lang.label"))}</label>
-            ${renderLanguageSelectHtml({ id: "auth-lang-select", compact: true })}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${renderLanguageSelectHtml({ id: "auth-lang-select", compact: true })}
+              ${
+                !pwa.isInstalled
+                  ? `<button type="button" class="btn btn-sm ${pwa.canPromptInstall ? "btn-primary" : "btn-soft"}" style="min-height:40px;" id="auth-install-pwa">⬇ ${escapeHtml(t("pwa.installBtn"))}</button>`
+                  : `<span class="badge badge-ok">${escapeHtml(t("pwa.installedBadge"))}</span>`
+              }
+            </div>
           </div>
 
           ${
@@ -233,6 +243,7 @@ export function mountAuthView(root) {
   bindLanguageSelectors(root, (meta) => {
     showToast(t("lang.changedToast", { name: meta.nativeName }));
   });
+  root.querySelector("#auth-install-pwa")?.addEventListener("click", () => openInstallAppModal());
 
   root.querySelectorAll("[data-auth-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {

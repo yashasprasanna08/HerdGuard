@@ -626,6 +626,79 @@ class HerdGuardVerificationTests(unittest.TestCase):
         finally:
             migrated.close()
 
+    def test_08_pwa_manifest_icons_sw_and_security(self):
+        import struct
+
+        public_dir = ROOT / "public"
+        # 1. Validate manifest.json structure & real PNG icon dimensions
+        manifest = json.loads((public_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertTrue(manifest.get("name"))
+        self.assertEqual(manifest.get("short_name"), "HerdGuard")
+        self.assertEqual(manifest.get("display"), "standalone")
+        self.assertTrue(manifest.get("theme_color"))
+        self.assertTrue(manifest.get("background_color"))
+        icons = manifest.get("icons") or []
+        self.assertGreaterEqual(len(icons), 3)
+
+        seen_sizes = set()
+        has_maskable = False
+        for ic in icons:
+            src_rel = ic["src"].lstrip("./")
+            icon_path = public_dir / src_rel
+            self.assertTrue(icon_path.exists(), f"Missing manifest icon: {src_rel}")
+            if "maskable" in (ic.get("purpose") or ""):
+                has_maskable = True
+            if ic.get("type") == "image/png":
+                raw = icon_path.read_bytes()
+                self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG header: {src_rel}")
+                w, h = struct.unpack(">II", raw[16:24])
+                self.assertEqual(f"{w}x{h}", ic["sizes"], f"PNG dimensions {w}x{h} != declared {ic['sizes']} for {src_rel}")
+                seen_sizes.add(ic["sizes"])
+        self.assertIn("192x192", seen_sizes)
+        self.assertIn("512x512", seen_sizes)
+        self.assertTrue(has_maskable, "Expected at least one maskable PNG icon")
+
+        apple_raw = (public_dir / "icons" / "apple-touch-icon-180.png").read_bytes()
+        self.assertTrue(apple_raw.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(struct.unpack(">II", apple_raw[16:24]), (180, 180))
+
+        # 2. Verify index.html links manifest, apple-touch-icon, and theme-color
+        idx_html = (public_dir / "index.html").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest"', idx_html)
+        self.assertIn("apple-touch-icon-180.png", idx_html)
+        self.assertIn('name="theme-color"', idx_html)
+
+        # 3. Verify server serves PWA files with correct MIME types and Service Worker headers
+        c = ApiClient(self.base_url)
+        st_m, hdr_m, _ = c.request("GET", "/manifest.json")
+        self.assertEqual(st_m, 200)
+        self.assertIn("application/manifest+json", hdr_m.get("Content-Type", ""))
+
+        st_sw, hdr_sw, _ = c.request("GET", "/sw.js")
+        self.assertEqual(st_sw, 200)
+        self.assertEqual(hdr_sw.get("Service-Worker-Allowed"), "/")
+        self.assertIn("no-cache", hdr_sw.get("Cache-Control", ""))
+
+        st_ic, hdr_ic, raw_ic = c.request("GET", "/icons/icon-192.png")
+        self.assertEqual(st_ic, 200)
+        self.assertIn("image/png", hdr_ic.get("Content-Type", ""))
+        self.assertTrue(raw_ic.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # 4. Verify SW security guards, sign-out data purge, and publishing documentation
+        sw_src = (public_dir / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("CLEAR_USER_CACHES", sw_src)
+        self.assertIn("no-store", sw_src)
+        self.assertIn("authorization", sw_src)
+
+        store_src = (public_dir / "js" / "state" / "store.js").read_text(encoding="utf-8")
+        self.assertIn("clearAllOfflineUserData", store_src)
+        self.assertIn("ensureOfflineOwnerMatches", store_src)
+        self.assertIn("sanitizeUserForOfflineCache", store_src)
+
+        pub_doc = (ROOT / "docs" / "PWA_PUBLISHING.md").read_text(encoding="utf-8")
+        self.assertIn("HTTPS", pub_doc)
+        self.assertIn("Progressive Web App", pub_doc)
+
 
 if __name__ == "__main__":
     print("Running HerdGuard automated verification suite...")
