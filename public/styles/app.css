@@ -23,14 +23,24 @@
 }
 
 .brand-mark-icon {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 12px;
-  background: rgba(255, 253, 249, 0.14);
-  border: 1.5px solid rgba(255, 253, 249, 0.28);
+  background: #FFFDF9;
+  border: 1.5px solid rgba(255, 253, 249, 0.85);
+  padding: 4px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .auth-feature-list {

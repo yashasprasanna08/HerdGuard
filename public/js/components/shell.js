@@ -72,13 +72,7 @@ function renderNavItemsHtml() {
 }
 
 function renderBrandSvg() {
-  return `
-    <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
-      <path d="M32 8L52 17V33C52 46 43 54 32 58C21 54 12 46 12 33V17L32 8Z" fill="#E8F0E8" fill-opacity="0.16" stroke="#F7F5EE" stroke-width="3.2"/>
-      <circle cx="32" cy="31" r="7" fill="#E6B450"/>
-      <path d="M21 23C18 19 17 16 19 14M43 23C46 19 47 16 45 14" stroke="#FFFDF9" stroke-width="3.5" stroke-linecap="round"/>
-    </svg>
-  `;
+  return `<img src="./icons/logo.png" alt="HerdGuard logo" class="brand-logo-img" />`;
 }
 
 export function renderShell(innerHtml) {
