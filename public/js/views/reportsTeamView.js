@@ -6,7 +6,8 @@
  */
 
 import { state, can, isOffline, loadBootstrap, notify } from "../state/store.js";
-import { apiRequest } from "../services/apiClient.js";
+import { apiRequest, getBackendMode } from "../services/apiClient.js";
+import { triggerClientReportDownload } from "../utils/clientExport.js";
 import { openModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
 import { escapeHtml, formatDateTime, roleLabel } from "../utils/format.js";
@@ -131,8 +132,8 @@ export function renderReportsTeamView() {
                 <p class="page-subtitle" style="margin-top:4px;">${escapeHtml(rc.desc)}</p>
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                <a class="btn btn-primary btn-sm ${isOffline() ? "disabled" : ""}" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=pdf" download>Download PDF</a>
-                <a class="btn btn-secondary btn-sm ${isOffline() ? "disabled" : ""}" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=csv" download>Download CSV</a>
+                <a class="btn btn-primary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="pdf" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=pdf" download>Download PDF</a>
+                <a class="btn btn-secondary btn-sm ${isOffline() ? "disabled" : ""}" data-export-type="${rc.type}" data-export-fmt="csv" href="/api/reports/export?farmId=${encodeURIComponent(farm.id)}&type=${rc.type}&format=csv" download>Download CSV</a>
               </div>
             </article>
           `
@@ -335,6 +336,16 @@ export function mountReportsTeamView(root) {
       notify();
     })
   );
+
+  root.querySelectorAll("[data-export-type]").forEach((link) => {
+    link.addEventListener("click", (e) => {
+      if (getBackendMode() === "standalone") {
+        e.preventDefault();
+        triggerClientReportDownload(state, link.dataset.exportType, link.dataset.exportFmt);
+        showToast(`Downloaded ${link.dataset.exportType} report (${link.dataset.exportFmt.toUpperCase()}).`);
+      }
+    });
+  });
 
   root.querySelector("#rt-save-settings")?.addEventListener("click", async () => {
     try {

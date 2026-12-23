@@ -1,9 +1,15 @@
-"""Authentication, session management, and RBAC permission checks."""
+"""Authentication, session management, and RBAC permission checks.
+
+Uses DB-backed sessions with HMAC-signed token verification so sessions remain
+valid both on persistent single-node servers and across stateless serverless cold starts.
+"""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
@@ -98,19 +104,56 @@ def hash_token(raw_token: str) -> str:
     return hmac.new(secret, raw_token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def _sign_session_payload(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hash_token(b64)[:32]
+    return f"{b64}.{sig}"
+
+
+def _verify_signed_session(token: str) -> dict[str, Any] | None:
+    if "." not in token:
+        return None
+    b64, sig = token.split(".", 1)
+    expected = hash_token(b64)[:32]
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        exp = datetime.strptime(payload["exp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if exp < utc_now():
+            return None
+        return payload
+    except Exception:
+        return None
+
+
 def create_session(conn, user_id: str) -> str:
-    raw_token = secrets.token_urlsafe(32)
-    token_hash = hash_token(raw_token)
+    row = conn.execute(
+        "SELECT id, email, name, role, active_farm_id, onboarding_complete, created_at FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
     now = utc_now()
     expires = now + timedelta(hours=config.SESSION_TTL_HOURS)
+    exp_iso = expires.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if row:
+        raw_token = _sign_session_payload({
+            "uid": row["id"],
+            "email": row["email"],
+            "name": row["name"],
+            "role": row["role"],
+            "farm": row["active_farm_id"],
+            "onb": int(row["onboarding_complete"]),
+            "exp": exp_iso,
+            "nonce": secrets.token_hex(8),
+        })
+    else:
+        raw_token = secrets.token_urlsafe(32)
+    token_hash = hash_token(raw_token)
     conn.execute(
-        "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-        (
-            token_hash,
-            user_id,
-            expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        ),
+        "INSERT OR REPLACE INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+        (token_hash, user_id, exp_iso, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
     )
     conn.commit()
     return raw_token
@@ -143,14 +186,48 @@ def get_session_user(conn, cookie_header: str | None) -> dict[str, Any] | None:
         """,
         (token_hash,),
     ).fetchone()
-    if not row:
+    if row:
+        expires_at = datetime.strptime(row["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if expires_at < utc_now():
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+            conn.commit()
+            return None
+        return serialize_user(row)
+
+    # Serverless cold-start fallback: verify HMAC-signed session payload cleanly
+    payload = _verify_signed_session(raw_token)
+    if not payload:
         return None
-    expires_at = datetime.strptime(row["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    if expires_at < utc_now():
-        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
-        conn.commit()
+    user_row = conn.execute("SELECT * FROM users WHERE id = ?", (payload["uid"],)).fetchone()
+    if user_row:
+        return serialize_user(user_row)
+    # Rehydrate ephemeral serverless user record if signed cookie is valid
+    role = payload.get("role", "worker")
+    if role not in ROLE_PERMISSIONS:
         return None
-    return serialize_user(row)
+    pw_hash, pw_salt = hash_password(secrets.token_urlsafe(16))
+    now_iso = iso_now()
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO users (id, email, name, role, password_hash, password_salt,
+                                     active_farm_id, onboarding_complete, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            payload["uid"],
+            payload["email"],
+            payload["name"],
+            role,
+            pw_hash,
+            pw_salt,
+            payload.get("farm") or "farm-1",
+            int(payload.get("onb", 1)),
+            now_iso,
+        ),
+    )
+    conn.commit()
+    user_row = conn.execute("SELECT * FROM users WHERE id = ?", (payload["uid"],)).fetchone()
+    return serialize_user(user_row) if user_row else None
 
 
 def clear_session(conn, cookie_header: str | None) -> None:
@@ -190,8 +267,9 @@ def can_create_record(role: str, record_type: str) -> bool:
     return perms.get("add_daily_records", False)
 
 
-def make_session_cookie_header(raw_token: str | None, clear: bool = False) -> str:
+def make_session_cookie_header(raw_token: str | None, clear: bool = False, secure: bool = False) -> str:
+    sec_attr = "; Secure" if secure else ""
     if clear or not raw_token:
-        return f"{config.SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        return f"{config.SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax{sec_attr}; Max-Age=0"
     max_age = config.SESSION_TTL_HOURS * 3600
-    return f"{config.SESSION_COOKIE_NAME}={raw_token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+    return f"{config.SESSION_COOKIE_NAME}={raw_token}; Path=/; HttpOnly; SameSite=Lax{sec_attr}; Max-Age={max_age}"

@@ -37,6 +37,14 @@ Then open **http://127.0.0.1:8080** in your browser.
 python check.py
 ```
 
+## Cloud & Static Deployment
+
+HerdGuard is configured to run cleanly across both backend PaaS hosts and static frontends:
+
+- **Render / Railway / Fly.io**: Uses `Procfile` (`web: python server.py`) and `render.yaml`, automatically binding to `0.0.0.0:$PORT` with `HEAD /api/health` support.
+- **Vercel**: Includes `vercel.json` (`outputDirectory: "public"`) and `api/index.py` (Python serverless handler storing SQLite in `/tmp/herdguard_data` with HMAC-signed session cookies). Set `HERDGUARD_SESSION_SECRET` in Vercel environment variables for persistent cross-instance sessions.
+- **Netlify / Cloudflare Pages / GitHub Pages (Static Hosting)**: Uses `netlify.toml` (`publish = "public"`). When no `/api/*` backend server is attached, HerdGuard automatically runs in **Standalone Browser Demo Mode** (persisted in `localStorage` with client-side CSV & PDF downloads) rather than failing with a connection error.
+
 ## Demo Access & Roles
 
 When `HERDGUARD_DEMO_MODE` is enabled (default `true`), the Sign-In page offers one-click **Owner**, **Farm Worker**, and **Veterinarian** demo sessions backed by server-side authentication, as well as full account registration, farm setup wizard, and password reset flows.

@@ -2,7 +2,7 @@
  * optimistic updates, and conflict resolution.
  */
 
-import { apiRequest, isEffectivelyOffline, setSimulatedOffline } from "../services/apiClient.js";
+import { apiRequest, getBackendMode, isEffectivelyOffline, setSimulatedOffline } from "../services/apiClient.js";
 import { authService } from "../services/authService.js";
 import { loadOfflineItem, saveOfflineItem } from "../services/storageService.js";
 import { stepSimulatedTelemetry } from "../services/sensorService.js";
@@ -15,6 +15,7 @@ export const state = {
   loadingFarm: false,
   error: null,
   demoMode: true,
+  standaloneDemo: false,
   demoAccounts: [],
   user: null,
   farms: [],
@@ -57,6 +58,7 @@ export const state = {
 };
 
 let telemetryTimer = null;
+let networkListenersBound = false;
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -114,22 +116,26 @@ export async function bootApp() {
   state.syncConflicts = (await loadOfflineItem("sync_conflicts", [])) || [];
   notify();
 
-  window.addEventListener("online", () => {
-    state.browserOnline = true;
-    notify();
-    if (!state.simulatedOffline && state.pendingQueue.length > 0) {
-      syncPendingChanges();
-    }
-  });
-  window.addEventListener("offline", () => {
-    state.browserOnline = false;
-    notify();
-    showToast("Connection lost — HerdGuard switched to offline cached mode.", "warning");
-  });
+  if (!networkListenersBound) {
+    networkListenersBound = true;
+    window.addEventListener("online", () => {
+      state.browserOnline = true;
+      notify();
+      if (!state.simulatedOffline && state.pendingQueue.length > 0) {
+        syncPendingChanges();
+      }
+    });
+    window.addEventListener("offline", () => {
+      state.browserOnline = false;
+      notify();
+      showToast("Connection lost — HerdGuard switched to offline cached mode.", "warning");
+    });
+  }
 
   try {
     const me = await authService.me();
     state.demoMode = Boolean(me.demoMode);
+    state.standaloneDemo = Boolean(me.standaloneDemo) || getBackendMode() === "standalone";
     state.demoAccounts = me.demoAccounts || [];
     state.user = me.user || null;
     if (state.user) {

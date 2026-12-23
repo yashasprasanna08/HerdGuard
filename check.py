@@ -167,8 +167,8 @@ class HerdGuardVerificationTests(unittest.TestCase):
         cls._tmpdir.cleanup()
 
     def test_01_python_syntax_and_static_integrity(self):
-        # Compile all Python modules
-        for py_file in [ROOT / "server.py", ROOT / "check.py", *(ROOT / "backend").glob("*.py")]:
+        # Compile all Python modules (including Vercel serverless handler)
+        for py_file in [ROOT / "server.py", ROOT / "check.py", ROOT / "api" / "index.py", *(ROOT / "backend").glob("*.py")]:
             py_compile.compile(str(py_file), doraise=True)
 
         # Verify no hardcoded passwords or session secrets leak into public/
@@ -197,10 +197,15 @@ class HerdGuardVerificationTests(unittest.TestCase):
         sw_txt = (public_dir / "sw.js").read_text(encoding="utf-8")
         shell_match = re.search(r"APP_SHELL\s*=\s*\[([^\]]+)\]", sw_txt)
         self.assertIsNotNone(shell_match, "APP_SHELL list missing in sw.js")
-        for asset in re.findall(r'"(/[^"]+)"', shell_match.group(1)):
-            if asset == "/":
+        for asset in re.findall(r'"(\.?/[^"]+)"', shell_match.group(1)):
+            clean = asset.lstrip("./")
+            if not clean:
                 continue
-            self.assertTrue((public_dir / asset.lstrip("/")).exists(), f"sw.js missing asset: {asset}")
+            self.assertTrue((public_dir / clean).exists(), f"sw.js missing asset: {asset}")
+
+        # Verify deployment config files parse cleanly
+        vercel_cfg = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
+        self.assertEqual(vercel_cfg.get("outputDirectory"), "public")
 
         # Verify every CSS var(--...) reference is defined in tokens.css
         tokens_css = (public_dir / "styles" / "tokens.css").read_text(encoding="utf-8")
@@ -437,6 +442,26 @@ class HerdGuardVerificationTests(unittest.TestCase):
         self.assertEqual(st_old, 401)
         st_new, _, _ = c.request("POST", "/api/auth/login", {"email": "reset.tester@farm.test", "password": "NewPassword456"})
         self.assertEqual(st_new, 200)
+
+    def test_06_cloud_health_head_and_serverless_session_recovery(self):
+        # Verify HEAD health checks (Render/Railway/Fly/Cloud Run)
+        req_root = urllib.request.Request(self.base_url + "/", method="HEAD")
+        with urllib.request.urlopen(req_root, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+        req_health = urllib.request.Request(self.base_url + "/api/health", method="HEAD")
+        with urllib.request.urlopen(req_health, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+
+        # Verify HMAC-signed session cookie survives serverless cold start (empty sessions table)
+        c = ApiClient(self.base_url)
+        st, _, login_data = c.request("POST", "/api/auth/demo-login", {"role": "owner"})
+        self.assertEqual(st, 200, login_data)
+        self.httpd._hg_conn.execute("DELETE FROM sessions")
+        self.httpd._hg_conn.commit()
+        st_me, _, me_data = c.request("GET", "/api/auth/me")
+        self.assertEqual(st_me, 200)
+        self.assertIsNotNone(me_data["user"], "Signed cookie should survive serverless session table reset")
+        self.assertEqual(me_data["user"]["role"], "owner")
 
 
 if __name__ == "__main__":

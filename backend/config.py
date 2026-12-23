@@ -2,22 +2,46 @@
 
 Secrets are kept strictly on the server (environment variables or server-only
 data directory) and are never exposed to client-side JavaScript.
+Supports local dev, Render/Railway/Fly containers ($PORT + 0.0.0.0), and
+read-only serverless platforms (Vercel / AWS Lambda -> /tmp).
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = BASE_DIR / "public"
-DATA_DIR = Path(os.environ.get("HERDGUARD_DATA_DIR", str(BASE_DIR / "data")))
+
+
+def _resolve_data_dir() -> Path:
+    explicit = os.environ.get("HERDGUARD_DATA_DIR")
+    if explicit:
+        return Path(explicit)
+    if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        return Path(tempfile.gettempdir()) / "herdguard_data"
+    candidate = BASE_DIR / "data"
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return candidate
+    except OSError:
+        return Path(tempfile.gettempdir()) / "herdguard_data"
+
+
+DATA_DIR = _resolve_data_dir()
 DB_PATH = DATA_DIR / "herdguard.db"
 SECRET_PATH = DATA_DIR / ".session_secret"
 
-HOST = os.environ.get("HERDGUARD_HOST", "127.0.0.1")
-PORT = int(os.environ.get("HERDGUARD_PORT", "8080"))
+# Support standard cloud $PORT env var (Render, Railway, Fly, Cloud Run, Heroku)
+PORT = int(os.environ.get("PORT") or os.environ.get("HERDGUARD_PORT") or "8080")
+HOST = os.environ.get("HERDGUARD_HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 DEMO_MODE = os.environ.get("HERDGUARD_DEMO_MODE", "true").lower() in ("1", "true", "yes")
 
 SESSION_COOKIE_NAME = "hg_session"
@@ -35,6 +59,11 @@ def get_session_secret() -> bytes:
     env_secret = os.environ.get("HERDGUARD_SESSION_SECRET")
     if env_secret and len(env_secret) >= 32:
         return env_secret.encode("utf-8")
+    # On Vercel serverless without an explicit env secret, derive a stable
+    # per-deployment key so signed cookies remain valid across warm/cold instances.
+    vercel_seed = os.environ.get("VERCEL_PROJECT_ID") or os.environ.get("VERCEL_URL")
+    if os.environ.get("VERCEL") and vercel_seed:
+        return hashlib.sha256(f"herdguard-vercel:{vercel_seed}".encode("utf-8")).hexdigest().encode("utf-8")
     ensure_data_dir()
     if SECRET_PATH.exists():
         stored = SECRET_PATH.read_text(encoding="utf-8").strip()

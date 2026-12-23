@@ -78,7 +78,9 @@ export function renderShell(innerHtml) {
   const conflictCount = state.syncConflicts.length;
 
   let syncClass = "";
-  let syncLabel = `Online · Synced ${formatRelativeTime(state.lastSyncAt)}`;
+  let syncLabel = state.standaloneDemo
+    ? `Browser Demo · Saved ${formatRelativeTime(state.lastSyncAt)}`
+    : `Online · Synced ${formatRelativeTime(state.lastSyncAt)}`;
   if (conflictCount > 0) {
     syncClass = "conflict";
     syncLabel = `${conflictCount} Sync Conflict${conflictCount > 1 ? "s" : ""}`;
@@ -168,7 +170,7 @@ export function renderShell(innerHtml) {
 
         <div class="demo-strip" role="note">
           <div>
-            <strong>Simulated Demo Telemetry:</strong> GPS positions, collar signals, weather THI, and alerts are realistic demo data — not live collar hardware.
+            <strong>${state.standaloneDemo ? "Static Browser Demo Mode:" : "Simulated Demo Telemetry:"}</strong> GPS positions, collar signals, weather THI, and alerts are realistic demo data — not live collar hardware.${state.standaloneDemo ? " Changes are stored locally in this browser because no backend server is attached to this deployment." : ""}
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <button type="button" class="btn btn-sm btn-secondary" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" data-action="about-demo">Integration Status</button>

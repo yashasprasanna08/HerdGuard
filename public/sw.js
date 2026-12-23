@@ -1,37 +1,39 @@
-const CACHE_NAME = "herdguard-shell-v1";
+const CACHE_NAME = "herdguard-shell-v2";
 const APP_SHELL = [
-  "/",
-  "/index.html",
-  "/manifest.json",
-  "/styles/tokens.css",
-  "/styles/base.css",
-  "/styles/app.css",
-  "/js/main.js",
-  "/js/state/store.js",
-  "/js/services/apiClient.js",
-  "/js/services/authService.js",
-  "/js/services/mapService.js",
-  "/js/services/notificationService.js",
-  "/js/services/sensorService.js",
-  "/js/services/storageService.js",
-  "/js/utils/format.js",
-  "/js/utils/cowArt.js",
-  "/js/components/modal.js",
-  "/js/components/toast.js",
-  "/js/components/shell.js",
-  "/js/components/liveMap.js",
-  "/js/components/findCowModal.js",
-  "/js/components/animalDrawer.js",
-  "/js/views/authView.js",
-  "/js/views/setupView.js",
-  "/js/views/overviewView.js",
-  "/js/views/mapView.js",
-  "/js/views/fencingView.js",
-  "/js/views/healthView.js",
-  "/js/views/reproView.js",
-  "/js/views/herdView.js",
-  "/js/views/diagnosticsView.js",
-  "/js/views/reportsTeamView.js"
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./styles/tokens.css",
+  "./styles/base.css",
+  "./styles/app.css",
+  "./js/main.js",
+  "./js/state/store.js",
+  "./js/services/apiClient.js",
+  "./js/services/authService.js",
+  "./js/services/localDemoApi.js",
+  "./js/services/mapService.js",
+  "./js/services/notificationService.js",
+  "./js/services/sensorService.js",
+  "./js/services/storageService.js",
+  "./js/utils/clientExport.js",
+  "./js/utils/format.js",
+  "./js/utils/cowArt.js",
+  "./js/components/modal.js",
+  "./js/components/toast.js",
+  "./js/components/shell.js",
+  "./js/components/liveMap.js",
+  "./js/components/findCowModal.js",
+  "./js/components/animalDrawer.js",
+  "./js/views/authView.js",
+  "./js/views/setupView.js",
+  "./js/views/overviewView.js",
+  "./js/views/mapView.js",
+  "./js/views/fencingView.js",
+  "./js/views/healthView.js",
+  "./js/views/reproView.js",
+  "./js/views/herdView.js",
+  "./js/views/diagnosticsView.js",
+  "./js/views/reportsTeamView.js"
 ];
 
 self.addEventListener("install", (event) => {
@@ -52,7 +54,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (event.request.method !== "GET" || url.pathname.includes("/api/")) {
     return;
   }
   if (url.origin !== self.location.origin) {
@@ -67,6 +69,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match("/index.html")))
+      .catch(() => caches.match(event.request).then((hit) => hit || caches.match("./index.html")))
   );
 });

@@ -2,7 +2,7 @@
   "name": "HerdGuard Cattle Monitoring",
   "short_name": "HerdGuard",
   "description": "Outdoor-ready cattle monitoring, virtual fencing, health indicators, and offline herd records.",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#F6F3EB",
   "theme_color": "#1D3C2C"

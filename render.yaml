@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: herdguard
+    runtime: python
+    buildCommand: ""
+    startCommand: python server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: HERDGUARD_DEMO_MODE
+        value: "true"
+      - key: HERDGUARD_SESSION_SECRET
+        generateValue: true
