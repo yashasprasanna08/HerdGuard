@@ -274,7 +274,9 @@ def _migrate_collars_if_needed(conn: sqlite3.Connection) -> None:
     needs_rebuild = "cattle_id" in cols and cols["cattle_id"]["notnull"] == 1
     if needs_rebuild:
         conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute("PRAGMA legacy_alter_table = ON;")
         conn.execute("ALTER TABLE collars RENAME TO collars_old;")
+        conn.execute("PRAGMA legacy_alter_table = OFF;")
         conn.executescript(SCHEMA_SQL)
         old_rows = conn.execute("SELECT * FROM collars_old").fetchall()
         for r in old_rows:
@@ -313,6 +315,31 @@ def _migrate_collars_if_needed(conn: sqlite3.Connection) -> None:
                 ),
             )
         conn.execute("DROP TABLE collars_old;")
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.commit()
+
+    # Repair collar_assignments FK if an earlier SQLite RENAME rewrote REFERENCES collars -> collars_old
+    ca_ddl = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'collar_assignments'"
+    ).fetchone()
+    if ca_ddl and ca_ddl["sql"] and "collars_old" in ca_ddl["sql"]:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        existing_ca = conn.execute("SELECT * FROM collar_assignments").fetchall()
+        conn.execute("DROP TABLE collar_assignments;")
+        conn.executescript(SCHEMA_SQL)
+        for row in existing_ca:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO collar_assignments (
+                    id, farm_id, collar_id, action, from_cattle_id, from_label, to_cattle_id, to_label,
+                    changed_by, changed_role, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                tuple(row[k] for k in (
+                    "id", "farm_id", "collar_id", "action", "from_cattle_id", "from_label",
+                    "to_cattle_id", "to_label", "changed_by", "changed_role", "notes", "created_at",
+                )),
+            )
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.commit()
 

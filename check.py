@@ -549,6 +549,34 @@ class HerdGuardVerificationTests(unittest.TestCase):
         self.assertEqual(p2["device"]["reportingIntervalMin"], 30)
         self.assertGreaterEqual(len(p2["device"]["connectionHistory"]), 2)
 
+        # 6. Verify legacy SQLite collars migration preserves valid collar_assignments FK
+        from backend import db as hg_db, seed as hg_seed
+        import sqlite3
+        legacy_path = Path(self._tmpdir.name) / "legacy_upgrade.db"
+        raw_conn = sqlite3.connect(str(legacy_path))
+        raw_conn.executescript(
+            """
+            CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL, password_salt TEXT NOT NULL, active_farm_id TEXT, onboarding_complete INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+            CREATE TABLE farms (id TEXT PRIMARY KEY, name TEXT NOT NULL, location TEXT NOT NULL, center_lat REAL NOT NULL, center_lng REAL NOT NULL, herd_size INTEGER NOT NULL, units TEXT NOT NULL DEFAULT 'metric', notifications_json TEXT NOT NULL, integrations_json TEXT NOT NULL, weather_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+            CREATE TABLE cattle (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL, ear_tag TEXT NOT NULL, name TEXT NOT NULL, collar_id TEXT NOT NULL, breed TEXT NOT NULL, dob TEXT NOT NULL, age_months INTEGER NOT NULL, sex TEXT NOT NULL DEFAULT 'Female', sire TEXT NOT NULL DEFAULT '', dam TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'healthy', weight_kg REAL NOT NULL DEFAULT 580, milk_yield_l REAL DEFAULT 0, lat REAL NOT NULL, lng REAL NOT NULL, heading REAL NOT NULL DEFAULT 0, speed_kmh REAL NOT NULL DEFAULT 0, zone_name TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL, photo_data TEXT NOT NULL DEFAULT '', activity_json TEXT NOT NULL, health_indicators_json TEXT NOT NULL, repro_json TEXT NOT NULL, trails_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+            CREATE TABLE collars (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL, cattle_id TEXT NOT NULL, ear_tag TEXT NOT NULL, animal_name TEXT NOT NULL, online INTEGER NOT NULL DEFAULT 1, battery_pct INTEGER NOT NULL DEFAULT 85, solar_status TEXT NOT NULL DEFAULT 'Charging', solar_mw INTEGER NOT NULL DEFAULT 240, signal_rssi INTEGER NOT NULL DEFAULT -82, signal_quality TEXT NOT NULL DEFAULT 'Strong', network_type TEXT NOT NULL DEFAULT 'LoRaWAN (Simulated)', firmware_version TEXT NOT NULL DEFAULT 'v3.4.2', latest_firmware TEXT NOT NULL DEFAULT 'v3.4.2', firmware_status TEXT NOT NULL DEFAULT 'up_to_date', last_heartbeat TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+            INSERT INTO users VALUES ('u-owner', 'a@b.c', 'Claire', 'owner', 'h', 's', 'farm-1', 1, '2026-01-01T00:00:00Z');
+            INSERT INTO farms VALUES ('farm-1', 'Demo', 'OR', 44.9, -123.1, 1, 'metric', '{}', '[]', '{}', 'u-owner', '2026-01-01T00:00:00Z', 1);
+            INSERT INTO cattle VALUES ('c-104', 'farm-1', 'HG-104', 'Clover', 'CLR-4801', 'Holstein', '2023-01-01', 36, 'Female', '', '', 'Lactating Cows', 'healthy', 600, 30, 44.9, -123.1, 0, 1, 'Paddock', '2026-01-01T00:00:00Z', '', '{}', '[]', '{}', '{}', '', 1, '2026-01-01T00:00:00Z');
+            INSERT INTO cattle VALUES ('c-109', 'farm-1', 'HG-109', 'Buttercup', 'CLR-4804', 'Holstein', '2023-01-01', 36, 'Female', '', '', 'Sick Pen', 'attention', 600, 20, 44.9, -123.1, 0, 1, 'Paddock', '2026-01-01T00:00:00Z', '', '{}', '[]', '{}', '{}', '', 1, '2026-01-01T00:00:00Z');
+            INSERT INTO collars VALUES ('CLR-4801', 'farm-1', 'c-104', 'HG-104', 'Clover', 1, 86, 'Charging', 240, -80, 'Strong', 'LoRaWAN', 'v3.4.2', 'v3.4.2', 'up_to_date', '2026-01-01T00:00:00Z', 1, '2026-01-01T00:00:00Z');
+            """
+        )
+        raw_conn.close()
+        migrated = hg_db.init_db(legacy_path)
+        try:
+            hg_seed.seed_if_empty(migrated)
+            ca_sql = migrated.execute("SELECT sql FROM sqlite_master WHERE name='collar_assignments'").fetchone()["sql"]
+            self.assertNotIn("collars_old", ca_sql)
+            self.assertGreaterEqual(migrated.execute("SELECT COUNT(*) FROM collar_assignments").fetchone()[0], 3)
+        finally:
+            migrated.close()
+
 
 if __name__ == "__main__":
     print("Running HerdGuard automated verification suite...")
