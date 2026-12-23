@@ -1,4 +1,4 @@
-const CACHE_NAME = "herdguard-shell-v2";
+const CACHE_NAME = "herdguard-shell-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   "./js/services/apiClient.js",
   "./js/services/authService.js",
   "./js/services/localDemoApi.js",
+  "./js/services/supabaseService.js",
   "./js/services/mapService.js",
   "./js/services/notificationService.js",
   "./js/services/sensorService.js",

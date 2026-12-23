@@ -43,7 +43,14 @@ HerdGuard is configured to run cleanly across both backend PaaS hosts and static
 
 - **Render / Railway / Fly.io**: Uses `Procfile` (`web: python server.py`) and `render.yaml`, automatically binding to `0.0.0.0:$PORT` with `HEAD /api/health` support.
 - **Vercel**: Includes `vercel.json` (`outputDirectory: "public"`) and `api/index.py` (Python serverless handler storing SQLite in `/tmp/herdguard_data` with HMAC-signed session cookies). Set `HERDGUARD_SESSION_SECRET` in Vercel environment variables for persistent cross-instance sessions.
-- **Netlify / Cloudflare Pages / GitHub Pages (Static Hosting)**: Uses `netlify.toml` (`publish = "public"`). When no `/api/*` backend server is attached, HerdGuard automatically runs in **Standalone Browser Demo Mode** (persisted in `localStorage` with client-side CSV & PDF downloads) rather than failing with a connection error.
+- **Netlify / Cloudflare Pages / GitHub Pages (Static Hosting)**: Uses `netlify.toml` (`publish = "public"`). When no `/api/*` backend server is attached, real account sign-in/sign-up connects directly to Supabase (`fqnggonsrnyjofxsspbo`) using the publishable key + PostgreSQL RLS, while one-click Demo Role buttons run in **Standalone Browser Demo Mode** (with localStorage persistence and client-side CSV & PDF downloads).
+
+## Supabase Database
+
+The PostgreSQL schema, foreign-key indexes, strict Row-Level Security (RLS) policies, and simulated demo seed are pushed to Supabase project `fqnggonsrnyjofxsspbo` (`https://fqnggonsrnyjofxsspbo.supabase.co`) and tracked in:
+- `supabase/migrations/202612230001_herdguard_initial_schema.sql`
+- `supabase/seed.sql`
+- `supabase/config.toml`
 
 ## Demo Access & Roles
 

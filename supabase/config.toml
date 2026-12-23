@@ -1,0 +1,9 @@
+# Supabase project reference configuration for HerdGuard
+project_id = "fqnggonsrnyjofxsspbo"
+
+[api]
+enabled = true
+schemas = ["public"]
+
+[db]
+major_version = 17

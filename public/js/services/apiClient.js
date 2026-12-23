@@ -3,6 +3,7 @@
  */
 
 import { handleLocalDemoRequest } from "./localDemoApi.js";
+import { handleSupabaseRequest, hasActiveSupabaseSession } from "./supabaseService.js";
 
 let simulatedOffline = false;
 let backendMode = "unknown"; // unknown | server | standalone
@@ -50,6 +51,19 @@ export async function apiRequest(path, { method = "GET", body = null } = {}) {
 
   if (backendMode === "standalone") {
     try {
+      // When on static hosting: real Supabase Auth sessions route to Supabase Postgres;
+      // one-click Demo Role sessions route cleanly to localDemoApi.
+      const useSupabase =
+        hasActiveSupabaseSession() ||
+        (method === "POST" && (path === "/api/auth/register" || path === "/api/auth/login"));
+      if (useSupabase && path !== "/api/auth/demo-login") {
+        try {
+          return await handleSupabaseRequest(path, { method, body });
+        } catch (sbErr) {
+          // If user hasn't signed up in Supabase yet or route isn't mapped, fall back cleanly on 404
+          if (sbErr.status !== 404) throw sbErr;
+        }
+      }
       return await handleLocalDemoRequest(path, { method, body });
     } catch (err) {
       throw normalizeError(err);
