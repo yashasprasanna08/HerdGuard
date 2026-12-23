@@ -15,6 +15,8 @@ import {
   updateAnimal,
   loadBootstrap,
   openAnimalProfile,
+  openDeviceDetail,
+  navigate,
   notify,
 } from "../state/store.js";
 import { apiRequest } from "../services/apiClient.js";
@@ -38,6 +40,7 @@ export function renderDiagnosticsView() {
         <p class="page-subtitle">Monitor collar power, solar charging, signal strength, staged firmware rollouts, and offline sync integrity.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-soft" id="diag-open-devices">Manage GPS Devices</button>
         <button type="button" class="btn ${state.simulatedOffline ? "btn-primary" : "btn-secondary"}" id="diag-toggle-offline">
           ${state.simulatedOffline ? "Reconnect (Exit Offline Sim)" : "Simulate Offline Mode"}
         </button>
@@ -195,7 +198,9 @@ export function renderDiagnosticsView() {
                           </td>`
                         : ""
                     }
-                    <td><strong>${escapeHtml(cl.id)}</strong></td>
+                    <td>
+                      <button type="button" class="btn btn-sm" style="background:transparent;padding:2px 4px;min-height:32px;color:var(--forest-900);font-weight:800;text-decoration:underline;" data-diag-dev="${escapeHtml(cl.id)}">${escapeHtml(cl.id)}</button>
+                    </td>
                     <td>
                       <button type="button" class="btn btn-sm" style="background:transparent;padding:2px 4px;min-height:32px;color:var(--forest-800);text-decoration:underline;" data-diag-cow="${escapeHtml(cl.cattleId)}">
                         ${escapeHtml(cl.earTag)} ${escapeHtml(cl.animalName)}
@@ -235,8 +240,13 @@ export function renderDiagnosticsView() {
 }
 
 export function mountDiagnosticsView(root) {
+  root.querySelector("#diag-open-devices")?.addEventListener("click", () => navigate("devices"));
   root.querySelector("#diag-toggle-offline")?.addEventListener("click", () => toggleSimulatedOffline());
   root.querySelector("#diag-sync-now")?.addEventListener("click", () => syncPendingChanges());
+
+  root.querySelectorAll("[data-diag-dev]").forEach((b) =>
+    b.addEventListener("click", () => openDeviceDetail(b.dataset.diagDev))
+  );
 
   root.querySelectorAll("[data-diag-cow]").forEach((b) =>
     b.addEventListener("click", () => openAnimalProfile(b.dataset.diagCow))

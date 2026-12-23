@@ -3,9 +3,11 @@
 import {
   state,
   openAnimalProfile,
+  openDeviceDetail,
   updateAlert,
   createFollowup,
 } from "../state/store.js";
+import { renderDeviceFreshnessStrip } from "./deviceBadge.js";
 import {
   escapeHtml,
   formatRelativeTime,
@@ -140,22 +142,29 @@ export function renderAnimalDrawerHtml(animal) {
       ${
         collar
           ? `
-          <div class="card-subtle" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.85rem;">
-            <div>
-              <div style="color:var(--ink-muted);">Collar ${escapeHtml(collar.id)}</div>
-              <strong class="tabular" style="color:${collar.batteryPct < 25 ? "var(--crit-text)" : "var(--ok-text)"};">
-                ${collar.batteryPct}% Battery
-              </strong>
-              <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.solarStatus)}</div>
+          <div class="card-subtle" style="display:grid;gap:8px;font-size:0.85rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>Device ${escapeHtml(collar.id)}</strong>
+              <button type="button" class="btn btn-sm" style="min-height:30px;padding:2px 8px;background:var(--bg-surface);border-color:var(--border-strong);font-size:0.78rem;" data-drawer-device="${escapeHtml(collar.id)}">Device Details →</button>
             </div>
-            <div>
-              <div style="color:var(--ink-muted);">Signal</div>
-              <strong>${escapeHtml(collar.signalQuality)} (${collar.signalRssi} dBm)</strong>
-              <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.networkType)}</div>
+            ${renderDeviceFreshnessStrip(collar, { compact: true })}
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <div style="color:var(--ink-muted);">Battery / Solar</div>
+                <strong class="tabular" style="color:${collar.batteryPct < 25 ? "var(--crit-text)" : "var(--ok-text)"};">
+                  ${collar.batteryPct}%
+                </strong>
+                <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.solarStatus)}</div>
+              </div>
+              <div>
+                <div style="color:var(--ink-muted);">Signal</div>
+                <strong>${escapeHtml(collar.signalQuality)} (${collar.signalRssi} dBm)</strong>
+                <div style="font-size:0.78rem;color:var(--ink-muted);">${escapeHtml(collar.networkType)}</div>
+              </div>
             </div>
           </div>
         `
-          : ""
+          : `<div class="card-subtle">${renderDeviceFreshnessStrip(null)}</div>`
       }
 
       ${
@@ -214,6 +223,9 @@ export function bindAnimalDrawerEvents(root, animal, { onClose, onTrailRange }) 
 
   const profBtn = root.querySelector("[data-drawer-profile]");
   if (profBtn) profBtn.addEventListener("click", () => openAnimalProfile(profBtn.dataset.drawerProfile));
+
+  const devBtn = root.querySelector("[data-drawer-device]");
+  if (devBtn) devBtn.addEventListener("click", () => openDeviceDetail(devBtn.dataset.drawerDevice));
 
   const findBtn = root.querySelector("[data-drawer-find]");
   if (findBtn && animal) findBtn.addEventListener("click", () => openFindCowModal(animal));

@@ -26,21 +26,21 @@ const ROLE_PERMISSIONS = {
     manage_zones: true, delete_zones: true, add_daily_records: true,
     add_clinical_records: true, edit_records: true, delete_records: true,
     edit_animal_profile: true, manage_reproduction: true, manage_firmware: true,
-    manage_team: true, manage_farm_settings: true, export_reports: true,
+    manage_devices: true, manage_team: true, manage_farm_settings: true, export_reports: true,
   },
   vet: {
     view_all: true, acknowledge_alerts: true, assign_followups: true,
     manage_zones: false, delete_zones: false, add_daily_records: true,
     add_clinical_records: true, edit_records: true, delete_records: false,
     edit_animal_profile: true, manage_reproduction: true, manage_firmware: false,
-    manage_team: false, manage_farm_settings: false, export_reports: true,
+    manage_devices: true, manage_team: false, manage_farm_settings: false, export_reports: true,
   },
   worker: {
     view_all: true, acknowledge_alerts: true, assign_followups: true,
     manage_zones: false, delete_zones: false, add_daily_records: true,
     add_clinical_records: false, edit_records: false, delete_records: false,
     edit_animal_profile: false, manage_reproduction: false, manage_firmware: false,
-    manage_team: false, manage_farm_settings: false, export_reports: true,
+    manage_devices: false, manage_team: false, manage_farm_settings: false, export_reports: true,
   },
 };
 
@@ -138,11 +138,31 @@ function mapCow(r) {
 
 function mapCollar(r) {
   return {
-    id: r.id, farmId: r.farm_id, cattleId: r.cattle_id, earTag: r.ear_tag, animalName: r.animal_name,
+    id: r.id, farmId: r.farm_id, cattleId: r.cattle_id, earTag: r.ear_tag || "", animalName: r.animal_name || "",
     online: r.online, batteryPct: r.battery_pct, solarStatus: r.solar_status, solarMw: r.solar_mw,
     signalRssi: r.signal_rssi, signalQuality: r.signal_quality, networkType: r.network_type,
     firmwareVersion: r.firmware_version, latestFirmware: r.latest_firmware,
-    firmwareStatus: r.firmware_status, lastHeartbeat: r.last_heartbeat, version: r.version, updatedAt: r.updated_at,
+    firmwareStatus: r.firmware_status, lastHeartbeat: r.last_heartbeat,
+    deviceType: r.device_type || "GPS Collar", model: r.model || "HG-Solar Pro v3",
+    provider: r.provider || "LoRaWAN Gateway (Demo)", connectionMethod: r.connection_method || "provider_lora",
+    connectionStatus: r.connection_status || (!r.online ? "offline" : !r.cattle_id ? "unassigned" : r.battery_pct <= 20 ? "low_battery" : "connected"),
+    reportingIntervalMin: r.reporting_interval_min || 15,
+    lastLocationAt: r.last_location_at || r.last_heartbeat,
+    lastSyncAt: r.last_sync_at || r.last_heartbeat,
+    sensorStatus: r.sensor_status || {},
+    connectionHistory: Array.isArray(r.connection_history) ? r.connection_history : [],
+    isSimulated: r.is_simulated !== false,
+    version: r.version, updatedAt: r.updated_at,
+  };
+}
+
+function mapAssignment(r) {
+  return {
+    id: r.id, farmId: r.farm_id, collarId: r.collar_id, action: r.action,
+    fromCattleId: r.from_cattle_id, fromLabel: r.from_label || "Unassigned",
+    toCattleId: r.to_cattle_id, toLabel: r.to_label || "Unassigned",
+    changedBy: r.changed_by, changedRole: r.changed_role, notes: r.notes || "",
+    createdAt: r.created_at,
   };
 }
 
@@ -310,12 +330,13 @@ export async function handleSupabaseRequest(rawPath, { method = "GET", body = nu
     const reqFid = params.get("farmId") || profile.activeFarmId;
     const activeFarm = myFarms.find((f) => f.id === reqFid) || myFarms[0] || null;
     if (!activeFarm) {
-      return { user: profile, farms: [], activeFarm: null, cattle: [], collars: [], alerts: [], zones: [], records: [], followups: [], team: [], auditLogs: [], serverTime: new Date().toISOString(), demoMode: true, supabaseConnected: true };
+      return { user: profile, farms: [], activeFarm: null, cattle: [], collars: [], collarAssignments: [], alerts: [], zones: [], records: [], followups: [], team: [], auditLogs: [], serverTime: new Date().toISOString(), demoMode: true, supabaseConnected: true };
     }
     const fid = encodeURIComponent(activeFarm.id);
-    const [cattle, collars, alerts, zones, records, followups, team, audits] = await Promise.all([
+    const [cattle, collars, assignments, alerts, zones, records, followups, team, audits] = await Promise.all([
       sbRest(`cattle?farm_id=eq.${fid}&order=ear_tag.asc`),
       sbRest(`collars?farm_id=eq.${fid}&order=id.asc`),
+      sbRest(`collar_assignments?farm_id=eq.${fid}&order=created_at.desc&limit=100`).catch(() => []),
       sbRest(`alerts?farm_id=eq.${fid}&order=created_at.desc`),
       sbRest(`zones?farm_id=eq.${fid}&order=name.asc`),
       sbRest(`health_records?farm_id=eq.${fid}&order=recorded_at.desc`),
@@ -329,6 +350,7 @@ export async function handleSupabaseRequest(rawPath, { method = "GET", body = nu
       activeFarm,
       cattle: (cattle || []).map(mapCow),
       collars: (collars || []).map(mapCollar),
+      collarAssignments: (assignments || []).map(mapAssignment),
       alerts: (alerts || []).map(mapAlert),
       zones: (zones || []).map(mapZone),
       records: (records || []).map(mapRecord),
@@ -478,6 +500,187 @@ export async function handleSupabaseRequest(rawPath, { method = "GET", body = nu
     const zid = path.split("/")[3];
     await sbRest(`zones?id=eq.${encodeURIComponent(zid)}`, { method: "DELETE" });
     return { deleted: zid };
+  }
+
+  if (method === "POST" && path === "/api/devices/connect") {
+    if (!profile.permissions.manage_devices) throwSb(403, "Only Owners and Veterinarians can connect collar devices.");
+    const fid = payload.farmId || profile.activeFarmId;
+    const deviceId = String(payload.deviceId || "").trim().toUpperCase();
+    if (deviceId.length < 4 || !/^[A-Z0-9_-]+$/.test(deviceId)) {
+      throwSb(400, "Enter a valid Device / Collar ID (at least 4 letters, numbers, or hyphens).");
+    }
+    const deviceType = String(payload.deviceType || "GPS Collar").trim();
+    const model = String(payload.model || (deviceType.includes("Ear") ? "HG-BioTag Temp + Rumin" : deviceType.includes("Bolus") ? "HG-RumenBolus v2" : "HG-Solar Pro v3")).trim();
+    const connMethod = String(payload.connectionMethod || "device_id").trim();
+    const providerMap = {
+      bluetooth: ["Bluetooth LE Local (Demo)", "Bluetooth LE (Simulated)"],
+      qr_code: ["QR / LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"],
+      device_id: ["Manual DevEUI / LoRaWAN (Demo)", "LoRaWAN (Simulated)"],
+      provider_lora: ["LoRaWAN — TTN / ChirpStack (Demo)", "LoRaWAN (Simulated)"],
+      provider_nbiot: ["Cellular NB-IoT / LTE-M (Demo)", "NB-IoT (Simulated)"],
+      provider_satellite: ["Satellite Collar Gateway (Demo)", "Satellite (Simulated)"],
+    };
+    const [provider, netType] = providerMap[connMethod] || ["LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"];
+    let intervalMin = Number(payload.reportingIntervalMin || 15);
+    if (![5, 10, 15, 30, 60].includes(intervalMin)) intervalMin = 15;
+
+    const cattleId = payload.cattleId || null;
+    let earTag = "";
+    let animalName = "";
+    if (cattleId) {
+      const cows = await sbRest(`cattle?id=eq.${encodeURIComponent(cattleId)}&select=id,ear_tag,name`);
+      if (!cows || !cows.length) throwSb(404, "Selected animal not found on this farm.");
+      earTag = cows[0].ear_tag;
+      animalName = cows[0].name;
+    }
+
+    const nowIso = new Date().toISOString();
+    const connStatus = cattleId ? "connected" : "unassigned";
+    const sensors = {
+      gps: deviceType.includes("Ear") ? "Zone Gateway Triangulated" : "Simulated 3D Fix",
+      accelerometer: "Active (Simulated)",
+      tamper: deviceType.includes("Ear") || deviceType.includes("Bolus") ? "N/A" : "Closed / Intact",
+      solar: deviceType.includes("Ear") || deviceType.includes("Bolus") ? "Internal Cell (3-yr)" : "Charging (Demo)",
+    };
+    const evt = { ts: nowIso, event: `Connected via ${connMethod.replace(/_/g, " ")} (Demo simulated pairing — no live hardware verified)`, level: "ok" };
+    const existing = await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}&select=*`).catch(() => []);
+    const rowBody = {
+      id: deviceId, farm_id: fid, cattle_id: cattleId, ear_tag: earTag, animal_name: animalName,
+      online: true, battery_pct: 94, solar_status: sensors.solar, solar_mw: sensors.solar.includes("Cell") ? 0 : 270,
+      signal_rssi: -78, signal_quality: "Strong", network_type: netType,
+      firmware_version: "v3.4.2", latest_firmware: "v3.4.2", firmware_status: "up_to_date",
+      last_heartbeat: nowIso, device_type: deviceType, model, provider, connection_method: connMethod,
+      connection_status: connStatus, reporting_interval_min: intervalMin,
+      last_location_at: nowIso, last_sync_at: nowIso, sensor_status: sensors,
+      connection_history: [evt, ...((existing && existing[0] && existing[0].connection_history) || []).slice(0, 14)],
+      is_simulated: true, updated_at: nowIso,
+    };
+    const saved = existing && existing.length
+      ? await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}`, { method: "PATCH", prefer: "return=representation", body: rowBody })
+      : await sbRest("collars", { method: "POST", prefer: "return=representation", body: rowBody });
+
+    if (cattleId && deviceType === "GPS Collar") {
+      await sbRest(`cattle?id=eq.${encodeURIComponent(cattleId)}`, { method: "PATCH", body: { collar_id: deviceId, updated_at: nowIso } });
+    }
+    const toLabel = cattleId ? `${earTag} ${animalName}`.trim() : "Unassigned";
+    const asgRows = await sbRest("collar_assignments", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        id: idStr("ca"), farm_id: fid, collar_id: deviceId, action: cattleId ? "assigned" : "paired",
+        from_cattle_id: null, from_label: "New / Available", to_cattle_id: cattleId, to_label: toLabel,
+        changed_by: profile.name, changed_role: profile.role,
+        notes: String(payload.notes || `Paired via ${connMethod.replace(/_/g, " ")} (Demo simulated).`),
+      },
+    });
+    return { device: mapCollar(saved[0]), assignment: mapAssignment(asgRows[0]) };
+  }
+
+  if (method === "POST" && /^\/api\/devices\/[^/]+\/assign$/.test(path)) {
+    if (!profile.permissions.manage_devices) throwSb(403, "Only Owners and Veterinarians can assign, move, or unassign collars.");
+    const deviceId = path.split("/")[3];
+    const devs = await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}&select=*`);
+    if (!devs || !devs.length) throwSb(404, "Device not found.");
+    const dev = devs[0];
+    const fid = dev.farm_id;
+    const targetCattleId = payload.cattleId || null;
+    const notes = String(payload.notes || "").trim();
+    const nowIso = new Date().toISOString();
+    const oldCid = dev.cattle_id || null;
+    const oldLabel = oldCid ? `${dev.ear_tag || ""} ${dev.animal_name || ""}`.trim() : "Unassigned";
+    let newEar = "";
+    let newName = "";
+    let newLabel = "Unassigned";
+
+    if (targetCattleId) {
+      const cows = await sbRest(`cattle?id=eq.${encodeURIComponent(targetCattleId)}&select=id,ear_tag,name`);
+      if (!cows || !cows.length) throwSb(404, "Target animal not found.");
+      newEar = cows[0].ear_tag;
+      newName = cows[0].name;
+      newLabel = `${newEar} ${newName}`;
+      if ((dev.device_type || "GPS Collar") === "GPS Collar") {
+        const prevs = await sbRest(`collars?farm_id=eq.${encodeURIComponent(fid)}&cattle_id=eq.${encodeURIComponent(targetCattleId)}&id=neq.${encodeURIComponent(deviceId)}&device_type=eq.GPS%20Collar`);
+        for (const pc of prevs || []) {
+          const pcHist = [{ ts: nowIso, event: `Unassigned from ${newLabel} (replaced by ${deviceId})`, level: "info" }, ...(pc.connection_history || []).slice(0, 14)];
+          await sbRest(`collars?id=eq.${encodeURIComponent(pc.id)}`, {
+            method: "PATCH",
+            body: { cattle_id: null, ear_tag: "", animal_name: "", connection_status: "unassigned", connection_history: pcHist, updated_at: nowIso },
+          });
+          await sbRest("collar_assignments", {
+            method: "POST",
+            body: {
+              id: idStr("ca"), farm_id: fid, collar_id: pc.id, action: "unassigned",
+              from_cattle_id: targetCattleId, from_label: newLabel, to_cattle_id: null, to_label: "Unassigned",
+              changed_by: profile.name, changed_role: profile.role, notes: `Replaced by collar ${deviceId}.`,
+            },
+          });
+        }
+      }
+    }
+
+    if (oldCid && oldCid !== targetCattleId && (dev.device_type || "GPS Collar") === "GPS Collar") {
+      await sbRest(`cattle?id=eq.${encodeURIComponent(oldCid)}`, { method: "PATCH", body: { collar_id: "UNASSIGNED", updated_at: nowIso } });
+    }
+    if (targetCattleId && (dev.device_type || "GPS Collar") === "GPS Collar") {
+      await sbRest(`cattle?id=eq.${encodeURIComponent(targetCattleId)}`, { method: "PATCH", body: { collar_id: deviceId, updated_at: nowIso } });
+    }
+
+    const action = targetCattleId && oldCid ? "moved" : targetCattleId ? "assigned" : "unassigned";
+    const online = dev.connection_status === "available" ? true : dev.online;
+    const newStatus = !online ? "offline" : !targetCattleId ? "unassigned" : dev.battery_pct <= 20 ? "low_battery" : "connected";
+    const newHist = [{ ts: nowIso, event: `Collar ${action}: ${oldLabel} -> ${newLabel}`, level: "info" }, ...(dev.connection_history || []).slice(0, 14)];
+    const updDev = await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { cattle_id: targetCattleId, ear_tag: newEar, animal_name: newName, online, connection_status: newStatus, last_sync_at: nowIso, connection_history: newHist, updated_at: nowIso },
+    });
+    const asgRows = await sbRest("collar_assignments", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        id: idStr("ca"), farm_id: fid, collar_id: deviceId, action,
+        from_cattle_id: oldCid, from_label: oldLabel, to_cattle_id: targetCattleId, to_label: newLabel,
+        changed_by: profile.name, changed_role: profile.role, notes,
+      },
+    });
+    return { device: mapCollar(updDev[0]), assignment: mapAssignment(asgRows[0]) };
+  }
+
+  if (method === "PATCH" && /^\/api\/devices\/[^/]+$/.test(path)) {
+    if (!profile.permissions.manage_devices) throwSb(403, "Only Owners and Veterinarians can update device settings.");
+    const deviceId = path.split("/")[3];
+    const devs = await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}&select=*`);
+    if (!devs || !devs.length) throwSb(404, "Device not found.");
+    const dev = devs[0];
+    const nowIso = new Date().toISOString();
+    const interval = Number(payload.reportingIntervalMin ?? dev.reporting_interval_min ?? 15);
+    if (![5, 10, 15, 30, 60].includes(interval)) throwSb(400, "Reporting interval must be 5, 10, 15, 30, or 60 minutes.");
+    const hist = [...(dev.connection_history || [])];
+    const sensors = { ...(dev.sensor_status || {}) };
+    let connStatus = dev.connection_status;
+    let lastHb = dev.last_heartbeat;
+    let lastLoc = dev.last_location_at || dev.last_heartbeat;
+
+    if (payload.ping) {
+      if (!dev.online) hist.unshift({ ts: nowIso, event: "Diagnostic ping timed out — device unreachable (Simulated)", level: "warning" });
+      else { lastHb = nowIso; lastLoc = nowIso; hist.unshift({ ts: nowIso, event: "Diagnostic ping acknowledged — sensors nominal (Simulated)", level: "ok" }); }
+    } else if (payload.clearAttention && connStatus === "needs_attention") {
+      connStatus = dev.cattle_id ? "connected" : "unassigned";
+      sensors.tamper = "Closed / Intact (Checked)";
+      hist.unshift({ ts: nowIso, event: `Attention flag cleared after physical check by ${profile.name}`, level: "ok" });
+    } else if (interval !== dev.reporting_interval_min) {
+      hist.unshift({ ts: nowIso, event: `Location reporting interval set to every ${interval} min (Simulated)`, level: "info" });
+    }
+    const upd = await sbRest(`collars?id=eq.${encodeURIComponent(deviceId)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: {
+        reporting_interval_min: interval, connection_status: connStatus,
+        last_heartbeat: lastHb, last_location_at: lastLoc, last_sync_at: nowIso,
+        sensor_status: sensors, connection_history: hist.slice(0, 15), updated_at: nowIso,
+      },
+    });
+    return { device: mapCollar(upd[0]) };
   }
 
   throwSb(404, `Supabase route not mapped: ${method} ${path}`);

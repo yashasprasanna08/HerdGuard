@@ -12,6 +12,7 @@ import { renderFencingView, mountFencingView, cleanupFencingView } from "./views
 import { renderHealthView, mountHealthView } from "./views/healthView.js";
 import { renderReproView, mountReproView } from "./views/reproView.js";
 import { renderHerdView, mountHerdView } from "./views/herdView.js";
+import { renderDevicesView, mountDevicesView } from "./views/devicesView.js";
 import { renderDiagnosticsView, mountDiagnosticsView } from "./views/diagnosticsView.js";
 import { renderReportsTeamView, mountReportsTeamView } from "./views/reportsTeamView.js";
 import { escapeHtml } from "./utils/format.js";
@@ -95,6 +96,9 @@ function renderApp() {
     case "herd":
       viewHtml = renderHerdView();
       break;
+    case "devices":
+      viewHtml = renderDevicesView();
+      break;
     case "diagnostics":
       viewHtml = renderDiagnosticsView();
       break;
@@ -126,6 +130,9 @@ function renderApp() {
       break;
     case "herd":
       mountHerdView(mainEl);
+      break;
+    case "devices":
+      mountDevicesView(mainEl);
       break;
     case "diagnostics":
       mountDiagnosticsView(mainEl);

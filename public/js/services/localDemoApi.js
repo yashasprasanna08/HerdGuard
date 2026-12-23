@@ -13,21 +13,21 @@ const ROLE_PERMISSIONS = {
     manage_zones: true, delete_zones: true, add_daily_records: true,
     add_clinical_records: true, edit_records: true, delete_records: true,
     edit_animal_profile: true, manage_reproduction: true, manage_firmware: true,
-    manage_team: true, manage_farm_settings: true, export_reports: true,
+    manage_devices: true, manage_team: true, manage_farm_settings: true, export_reports: true,
   },
   vet: {
     view_all: true, acknowledge_alerts: true, assign_followups: true,
     manage_zones: false, delete_zones: false, add_daily_records: true,
     add_clinical_records: true, edit_records: true, delete_records: false,
     edit_animal_profile: true, manage_reproduction: true, manage_firmware: false,
-    manage_team: false, manage_farm_settings: false, export_reports: true,
+    manage_devices: true, manage_team: false, manage_farm_settings: false, export_reports: true,
   },
   worker: {
     view_all: true, acknowledge_alerts: true, assign_followups: true,
     manage_zones: false, delete_zones: false, add_daily_records: true,
     add_clinical_records: false, edit_records: false, delete_records: false,
     edit_animal_profile: false, manage_reproduction: false, manage_firmware: false,
-    manage_team: false, manage_farm_settings: false, export_reports: true,
+    manage_devices: false, manage_team: false, manage_farm_settings: false, export_reports: true,
   },
 };
 
@@ -250,12 +250,22 @@ function buildStarterFarmEntities(farmId, farmName, clat, clng, herdSize, create
       notes: "Starter simulated animal profile.", version: 1, updatedAt: now,
     });
     const bat = i === 3 ? 16 : 74 + ((i * 5) % 24);
+    const cStatus = bat <= 20 ? "low_battery" : "connected";
     collars.push({
       id: collarId, farmId, cattleId: cid, earTag: tag, animalName: name, online: true,
       batteryPct: bat, solarStatus: bat < 25 ? "Shaded" : "Charging (Sun)", solarMw: bat < 25 ? 45 : 310,
       signalRssi: -82 - (i % 4) * 5, signalQuality: "Strong", networkType: "LoRaWAN (Simulated)",
       firmwareVersion: i % 3 === 0 ? "v3.3.1" : "v3.4.2", latestFirmware: "v3.4.2",
-      firmwareStatus: i % 3 === 0 ? "update_available" : "up_to_date", lastHeartbeat: now, version: 1, updatedAt: now,
+      firmwareStatus: i % 3 === 0 ? "update_available" : "up_to_date", lastHeartbeat: now,
+      deviceType: "GPS Collar", model: "HG-Solar Pro v3", provider: "LoRaWAN Gateway (Demo)",
+      connectionMethod: "provider_lora", connectionStatus: cStatus, reportingIntervalMin: 15,
+      lastLocationAt: now, lastSyncAt: now,
+      sensorStatus: { gps: "Simulated 3D Fix", accelerometer: "Active (Simulated)", tamper: "Closed / Intact", solar: bat < 25 ? "Shaded" : "Charging" },
+      connectionHistory: [
+        { ts: now, event: "Location & activity packet synced (Simulated)", level: bat <= 20 ? "warning" : "ok" },
+        { ts: isoOffsetMins(-15), event: "Routine LoRaWAN heartbeat received (Simulated)", level: "ok" },
+      ],
+      isSimulated: true, version: 1, updatedAt: now,
     });
   }
   const alerts = [
@@ -361,15 +371,43 @@ function createInitialDb() {
       version: 1, updatedAt: now,
     });
     const rssi = online ? -76 - (idx % 5) * 6 : -114;
+    const isTamper = collarId === "CLR-4803";
+    const cStatus = !online ? "offline" : isTamper ? "needs_attention" : bat <= 20 ? "low_battery" : "connected";
     collars.push({
       id: collarId, farmId: "farm-1", cattleId: id, earTag, animalName: name, online, batteryPct: bat,
       solarStatus: !online ? "Offline" : bat < 25 ? "Shaded / Low" : "Charging (Sun)",
       solarMw: !online ? 0 : bat < 25 ? 42 : 290 + (idx % 4) * 35,
       signalRssi: rssi, signalQuality: !online ? "No Signal" : rssi > -86 ? "Strong" : "Good",
       networkType: "LoRaWAN (Simulated)", firmwareVersion: fw, latestFirmware: "v3.4.2",
-      firmwareStatus: fw === "v3.4.2" ? "up_to_date" : "update_available", lastHeartbeat: lastSeen, version: 1, updatedAt: now,
+      firmwareStatus: fw === "v3.4.2" ? "up_to_date" : "update_available", lastHeartbeat: lastSeen,
+      deviceType: "GPS Collar", model: "HG-Solar Pro v3", provider: "LoRaWAN Gateway (Demo)",
+      connectionMethod: "provider_lora", connectionStatus: cStatus, reportingIntervalMin: 15,
+      lastLocationAt: lastSeen, lastSyncAt: lastSeen,
+      sensorStatus: {
+        gps: online ? "Simulated 3D Fix" : "No Fix (Offline)",
+        accelerometer: online ? "Active (Simulated)" : "Offline",
+        tamper: isTamper ? "Strap Tension Alert (Simulated)" : "Closed / Intact",
+        solar: !online ? "Offline" : bat < 25 ? "Shaded / Low" : "Charging (Sun)",
+      },
+      connectionHistory: [
+        {
+          ts: lastSeen,
+          event: !online
+            ? "Missed scheduled heartbeats — device offline (Simulated)"
+            : isTamper
+              ? "Strap continuity drop + shock burst detected (Simulated)"
+              : bat <= 20
+                ? "Low battery warning (<20%) during sync (Simulated)"
+                : "GPS & activity telemetry synced (Simulated)",
+          level: !online || isTamper || bat <= 20 ? "warning" : "ok",
+        },
+        { ts: isoOffsetMins(-45), event: "Routine LoRaWAN gateway check-in (Simulated)", level: "ok" },
+      ],
+      isSimulated: true, version: 1, updatedAt: now,
     });
   });
+
+  collars.push(...createExtraDemoDevices());
 
   const alerts = [
     { id: "a-1", farmId: "farm-1", cattleId: "c-118", earTag: "HG-118", animalName: "Barnaby", category: "security", alertType: "vehicle_speed", severity: "critical", title: "Possible theft — vehicle speed detected (34.2 km/h)", description: "Collar velocity jumped above 25 km/h along County Rd 14 outside pasture perimeter.", signalDetail: "Sustained 34.2 km/h heading NE on County Rd 14 (Simulated).", confidencePct: 95, locationText: "County Rd 14 Corridor · 410 m NE of North Gate", lat: 44.9246, lng: -123.1374, status: "active", assignedTo: "", assignedNote: "", acknowledgedBy: "", acknowledgedAt: "", isSimulated: true, createdAt: isoOffsetMins(-9), version: 1, updatedAt: isoOffsetMins(-9) },
@@ -417,6 +455,7 @@ function createInitialDb() {
     zones: [...zones, ...farm2.zones],
     cattle: [...cattle, ...farm2.cattle],
     collars: [...collars, ...farm2.collars],
+    collarAssignments: createStarterAssignments(),
     alerts: [...alerts, ...farm2.alerts],
     records,
     followups,
@@ -424,10 +463,111 @@ function createInitialDb() {
   };
 }
 
+function createExtraDemoDevices() {
+  const now = isoNow();
+  return [
+    {
+      id: "CLR-4820", farmId: "farm-1", cattleId: null, earTag: "", animalName: "", online: true,
+      batteryPct: 96, solarStatus: "Charging (Barn Shelf)", solarMw: 180, signalRssi: -74, signalQuality: "Strong",
+      networkType: "LoRaWAN (Simulated)", firmwareVersion: "v3.4.2", latestFirmware: "v3.4.2", firmwareStatus: "up_to_date",
+      lastHeartbeat: isoOffsetMins(-6), deviceType: "GPS Collar", model: "HG-Solar Pro v3",
+      provider: "LoRaWAN Gateway (Demo)", connectionMethod: "qr_code", connectionStatus: "unassigned",
+      reportingIntervalMin: 30, lastLocationAt: isoOffsetMins(-6), lastSyncAt: isoOffsetMins(-6),
+      sensorStatus: { gps: "Standby (Barn)", accelerometer: "Idle", tamper: "Closed / Intact", solar: "Trickle Charging" },
+      connectionHistory: [
+        { ts: isoOffsetMins(-6), event: "Spare collar checked in — ready to assign (Simulated)", level: "ok" },
+        { ts: isoOffsetMins(-12960), event: "Unassigned from HG-121 Briar after battery check", level: "info" },
+      ],
+      isSimulated: true, version: 1, updatedAt: now,
+    },
+    {
+      id: "CLR-4821", farmId: "farm-1", cattleId: null, earTag: "", animalName: "", online: false,
+      batteryPct: 88, solarStatus: "Ready (Unpaired)", solarMw: 0, signalRssi: -68, signalQuality: "Strong",
+      networkType: "Bluetooth LE (Simulated)", firmwareVersion: "v3.4.2", latestFirmware: "v3.4.2", firmwareStatus: "up_to_date",
+      lastHeartbeat: isoOffsetMins(-2), deviceType: "GPS Collar", model: "HG-Solar Pro v3",
+      provider: "Bluetooth LE Local (Demo)", connectionMethod: "bluetooth", connectionStatus: "available",
+      reportingIntervalMin: 15, lastLocationAt: isoOffsetMins(-2), lastSyncAt: isoOffsetMins(-2),
+      sensorStatus: { gps: "Awaiting pairing", accelerometer: "Standby", tamper: "Closed / Intact", solar: "Ready" },
+      connectionHistory: [
+        { ts: isoOffsetMins(-2), event: "Discovered nearby via demo Bluetooth scan — ready to connect", level: "info" },
+      ],
+      isSimulated: true, version: 1, updatedAt: now,
+    },
+    {
+      id: "EAR-9104", farmId: "farm-1", cattleId: "c-109", earTag: "HG-109", animalName: "Buttercup", online: true,
+      batteryPct: 84, solarStatus: "Internal Cell (3-yr)", solarMw: 0, signalRssi: -81, signalQuality: "Strong",
+      networkType: "NB-IoT / UHF (Simulated)", firmwareVersion: "v2.1.4", latestFirmware: "v2.1.4", firmwareStatus: "up_to_date",
+      lastHeartbeat: isoOffsetMins(-4), deviceType: "Smart Ear Tag", model: "HG-BioTag Temp + Rumin",
+      provider: "Cellular NB-IoT Gateway (Demo)", connectionMethod: "device_id", connectionStatus: "connected",
+      reportingIntervalMin: 10, lastLocationAt: isoOffsetMins(-4), lastSyncAt: isoOffsetMins(-4),
+      sensorStatus: { gps: "Zone Gateway Triangulated", accelerometer: "Active (Simulated)", temperature: "39.4 °C (Elevated Sim)", tamper: "N/A" },
+      connectionHistory: [
+        { ts: isoOffsetMins(-4), event: "Ear-tag rumination & temperature telemetry synced (Simulated)", level: "ok" },
+        { ts: isoOffsetMins(-120), event: "Elevated ear-canal temperature trend flagged (Simulated)", level: "warning" },
+      ],
+      isSimulated: true, version: 1, updatedAt: now,
+    },
+  ];
+}
+
+function createStarterAssignments() {
+  return [
+    { id: "ca-1", farmId: "farm-1", collarId: "CLR-4801", action: "assigned", fromCattleId: null, fromLabel: "Unassigned", toCattleId: "c-104", toLabel: "HG-104 Clover", changedBy: "Claire Henderson", changedRole: "owner", notes: "Initial spring pasture collar fitting.", createdAt: isoOffsetMins(-64800) },
+    { id: "ca-2", farmId: "farm-1", collarId: "CLR-4820", action: "unassigned", fromCattleId: "c-121", fromLabel: "HG-121 Briar", toCattleId: null, toLabel: "Unassigned", changedBy: "Claire Henderson", changedRole: "owner", notes: "Swapped to spare shelf after battery pack inspection.", createdAt: isoOffsetMins(-12960) },
+    { id: "ca-3", farmId: "farm-1", collarId: "EAR-9104", action: "assigned", fromCattleId: null, fromLabel: "Unassigned", toCattleId: "c-109", toLabel: "HG-109 Buttercup", changedBy: "Dr. Priya Nair, DVM", changedRole: "vet", notes: "Fitted smart ear-tag sensor for sick-pen recovery monitoring.", createdAt: isoOffsetMins(-2880) },
+  ];
+}
+
+function hydrateDeviceFields(db) {
+  let changed = false;
+  if (!Array.isArray(db.collarAssignments)) {
+    db.collarAssignments = createStarterAssignments();
+    changed = true;
+  }
+  for (const cl of db.collars || []) {
+    if (!cl.connectionStatus) {
+      const isTamper = cl.id === "CLR-4803";
+      cl.deviceType = cl.deviceType || "GPS Collar";
+      cl.model = cl.model || "HG-Solar Pro v3";
+      cl.provider = cl.provider || "LoRaWAN Gateway (Demo)";
+      cl.connectionMethod = cl.connectionMethod || "provider_lora";
+      cl.connectionStatus = !cl.online ? "offline" : !cl.cattleId ? "unassigned" : isTamper ? "needs_attention" : cl.batteryPct <= 20 ? "low_battery" : "connected";
+      cl.reportingIntervalMin = cl.reportingIntervalMin || 15;
+      cl.lastLocationAt = cl.lastLocationAt || cl.lastHeartbeat;
+      cl.lastSyncAt = cl.lastSyncAt || cl.lastHeartbeat;
+      cl.sensorStatus = cl.sensorStatus || {
+        gps: cl.online ? "Simulated 3D Fix" : "No Fix (Offline)",
+        accelerometer: cl.online ? "Active (Simulated)" : "Offline",
+        tamper: isTamper ? "Strap Tension Alert (Simulated)" : "Closed / Intact",
+        solar: cl.solarStatus || "Charging",
+      };
+      cl.connectionHistory = cl.connectionHistory || [
+        { ts: cl.lastHeartbeat || isoNow(), event: "Telemetry synced (Simulated)", level: cl.online ? "ok" : "warning" },
+      ];
+      cl.isSimulated = cl.isSimulated !== false;
+      changed = true;
+    }
+  }
+  if ((db.farms || []).some((f) => f.id === "farm-1")) {
+    const existingIds = new Set((db.collars || []).map((c) => c.id));
+    for (const extra of createExtraDemoDevices()) {
+      if (!existingIds.has(extra.id)) {
+        db.collars.push(extra);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (hydrateDeviceFields(parsed)) saveDb(parsed);
+      return parsed;
+    }
   } catch {}
   const fresh = createInitialDb();
   saveDb(fresh);
@@ -585,6 +725,7 @@ export async function handleLocalDemoRequest(rawPath, { method = "GET", body = n
       activeFarm,
       cattle: fid ? db.cattle.filter((c) => c.farmId === fid) : [],
       collars: fid ? db.collars.filter((c) => c.farmId === fid) : [],
+      collarAssignments: fid ? (db.collarAssignments || []).filter((a) => a.farmId === fid).slice(0, 100) : [],
       alerts: fid ? db.alerts.filter((a) => a.farmId === fid) : [],
       zones: fid ? db.zones.filter((z) => z.farmId === fid) : [],
       records: fid ? db.records.filter((r) => r.farmId === fid) : [],
@@ -720,7 +861,18 @@ export async function handleLocalDemoRequest(rawPath, { method = "GET", body = n
       trails: makeTrails(lat, lng, db.cattle.length + 1), notes: "", version: 1, updatedAt: isoNow(),
     };
     db.cattle.push(cow);
-    db.collars.push({ id: collarId, farmId: fid, cattleId: cid, earTag: cow.earTag, animalName: cow.name, online: true, batteryPct: 96, solarStatus: "Charging (Sun)", solarMw: 320, signalRssi: -80, signalQuality: "Strong", networkType: "LoRaWAN (Simulated)", firmwareVersion: "v3.4.2", latestFirmware: "v3.4.2", firmwareStatus: "up_to_date", lastHeartbeat: isoNow(), version: 1, updatedAt: isoNow() });
+    const nowTs = isoNow();
+    db.collars.push({
+      id: collarId, farmId: fid, cattleId: cid, earTag: cow.earTag, animalName: cow.name, online: true,
+      batteryPct: 96, solarStatus: "Charging (Sun)", solarMw: 320, signalRssi: -80, signalQuality: "Strong",
+      networkType: "LoRaWAN (Simulated)", firmwareVersion: "v3.4.2", latestFirmware: "v3.4.2",
+      firmwareStatus: "up_to_date", lastHeartbeat: nowTs, deviceType: "GPS Collar", model: "HG-Solar Pro v3",
+      provider: "LoRaWAN Gateway (Demo)", connectionMethod: "device_id", connectionStatus: "connected",
+      reportingIntervalMin: 15, lastLocationAt: nowTs, lastSyncAt: nowTs,
+      sensorStatus: { gps: "Simulated 3D Fix", accelerometer: "Active (Simulated)", tamper: "Closed / Intact", solar: "Charging (Sun)" },
+      connectionHistory: [{ ts: nowTs, event: "Paired with new animal profile (Simulated)", level: "ok" }],
+      isSimulated: true, version: 1, updatedAt: nowTs,
+    });
     addAudit(db, fid, user, "Registered New Animal", "cattle", `${cow.earTag} ${cow.name}`);
     saveDb(db);
     return { animal: cow };
@@ -840,6 +992,210 @@ export async function handleLocalDemoRequest(rawPath, { method = "GET", body = n
     db.zones = db.zones.filter((x) => x.id !== zid);
     saveDb(db);
     return { deleted: zid };
+  }
+
+  if (method === "POST" && path === "/api/devices/connect") {
+    requirePerm("manage_devices", "Only Owners and Veterinarians can pair or connect collar devices.");
+    const fid = payload.farmId || currentUserRow.activeFarmId;
+    const deviceId = String(payload.deviceId || "").trim().toUpperCase();
+    if (deviceId.length < 4 || !/^[A-Z0-9_-]+$/.test(deviceId)) {
+      throwApi(400, "Enter a valid Device / Collar ID (at least 4 letters, numbers, or hyphens).");
+    }
+    const deviceType = String(payload.deviceType || "GPS Collar").trim();
+    const model = String(payload.model || (deviceType.includes("Ear") ? "HG-BioTag Temp + Rumin" : deviceType.includes("Bolus") ? "HG-RumenBolus v2" : "HG-Solar Pro v3")).trim();
+    const connMethod = String(payload.connectionMethod || "device_id").trim();
+    const providerMap = {
+      bluetooth: ["Bluetooth LE Local (Demo)", "Bluetooth LE (Simulated)"],
+      qr_code: ["QR / LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"],
+      device_id: ["Manual DevEUI / LoRaWAN (Demo)", "LoRaWAN (Simulated)"],
+      provider_lora: ["LoRaWAN — TTN / ChirpStack (Demo)", "LoRaWAN (Simulated)"],
+      provider_nbiot: ["Cellular NB-IoT / LTE-M (Demo)", "NB-IoT (Simulated)"],
+      provider_satellite: ["Satellite Collar Gateway (Demo)", "Satellite (Simulated)"],
+    };
+    const [provider, netType] = providerMap[connMethod] || ["LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"];
+    let intervalMin = Number(payload.reportingIntervalMin || 15);
+    if (![5, 10, 15, 30, 60].includes(intervalMin)) intervalMin = 15;
+
+    const cattleId = payload.cattleId || null;
+    let earTag = "";
+    let animalName = "";
+    if (cattleId) {
+      const cow = db.cattle.find((c) => c.id === cattleId && c.farmId === fid);
+      if (!cow) throwApi(404, "Selected animal not found on this farm.");
+      earTag = cow.earTag;
+      animalName = cow.name;
+      if (deviceType === "GPS Collar") {
+        cow.collarId = deviceId;
+        cow.version += 1;
+        cow.updatedAt = isoNow();
+      }
+    }
+
+    const nowTs = isoNow();
+    const connStatus = cattleId ? "connected" : "unassigned";
+    const sensors = {
+      gps: deviceType.includes("Ear") ? "Zone Gateway Triangulated" : "Simulated 3D Fix",
+      accelerometer: "Active (Simulated)",
+      tamper: deviceType.includes("Ear") || deviceType.includes("Bolus") ? "N/A" : "Closed / Intact",
+      solar: deviceType.includes("Ear") || deviceType.includes("Bolus") ? "Internal Cell (3-yr)" : "Charging (Demo)",
+    };
+    const newEvt = {
+      ts: nowTs,
+      event: `Connected via ${connMethod.replace(/_/g, " ")} (Demo simulated pairing — no live hardware verified)`,
+      level: "ok",
+    };
+
+    let dev = db.collars.find((x) => x.id === deviceId);
+    if (dev) {
+      Object.assign(dev, {
+        farmId: fid, cattleId, earTag, animalName, online: true,
+        deviceType, model, provider, networkType: netType,
+        connectionMethod: connMethod, connectionStatus: connStatus,
+        reportingIntervalMin: intervalMin, lastHeartbeat: nowTs,
+        lastLocationAt: nowTs, lastSyncAt: nowTs, sensorStatus: sensors,
+        connectionHistory: [newEvt, ...(dev.connectionHistory || []).slice(0, 14)],
+        isSimulated: true, version: (dev.version || 1) + 1, updatedAt: nowTs,
+      });
+    } else {
+      dev = {
+        id: deviceId, farmId: fid, cattleId, earTag, animalName, online: true,
+        batteryPct: 94, solarStatus: sensors.solar, solarMw: sensors.solar.includes("Cell") ? 0 : 270,
+        signalRssi: -78, signalQuality: "Strong", networkType: netType,
+        firmwareVersion: "v3.4.2", latestFirmware: "v3.4.2", firmwareStatus: "up_to_date",
+        lastHeartbeat: nowTs, deviceType, model, provider, connectionMethod: connMethod,
+        connectionStatus: connStatus, reportingIntervalMin: intervalMin,
+        lastLocationAt: nowTs, lastSyncAt: nowTs, sensorStatus: sensors,
+        connectionHistory: [newEvt], isSimulated: true, version: 1, updatedAt: nowTs,
+      };
+      db.collars.push(dev);
+    }
+
+    const toLabel = cattleId ? `${earTag} ${animalName}`.trim() : "Unassigned";
+    const assignment = {
+      id: uid("ca"), farmId: fid, collarId: deviceId, action: cattleId ? "assigned" : "paired",
+      fromCattleId: null, fromLabel: "New / Available", toCattleId: cattleId, toLabel,
+      changedBy: user.name, changedRole: user.role,
+      notes: String(payload.notes || `Paired via ${connMethod.replace(/_/g, " ")} (Demo simulated).`),
+      createdAt: nowTs,
+    };
+    db.collarAssignments.unshift(assignment);
+    addAudit(db, fid, user, "Connected Device (Demo)", "collar", deviceId, `${deviceType} via ${connMethod} -> ${toLabel}`);
+    saveDb(db);
+    return { device: dev, assignment };
+  }
+
+  if (method === "POST" && /^\/api\/devices\/[^/]+\/assign$/.test(path)) {
+    requirePerm("manage_devices", "Only Owners and Veterinarians can assign, move, or unassign collars.");
+    const deviceId = path.split("/")[3];
+    const dev = db.collars.find((x) => x.id === deviceId);
+    if (!dev) throwApi(404, "Device not found.");
+    const fid = dev.farmId;
+    const targetCattleId = payload.cattleId || null;
+    const notes = String(payload.notes || "").trim();
+    const nowTs = isoNow();
+
+    const oldCid = dev.cattleId || null;
+    const oldLabel = oldCid ? `${dev.earTag} ${dev.animalName}`.trim() : "Unassigned";
+    let newEar = "";
+    let newName = "";
+    let newLabel = "Unassigned";
+
+    if (targetCattleId) {
+      const targetCow = db.cattle.find((c) => c.id === targetCattleId && c.farmId === fid);
+      if (!targetCow) throwApi(404, "Target animal not found.");
+      newEar = targetCow.earTag;
+      newName = targetCow.name;
+      newLabel = `${newEar} ${newName}`;
+      if (dev.deviceType === "GPS Collar") {
+        db.collars.filter((pc) => pc.farmId === fid && pc.cattleId === targetCattleId && pc.id !== deviceId && pc.deviceType === "GPS Collar").forEach((pc) => {
+          pc.cattleId = null;
+          pc.earTag = "";
+          pc.animalName = "";
+          pc.connectionStatus = "unassigned";
+          pc.connectionHistory = [{ ts: nowTs, event: `Unassigned from ${newLabel} (replaced by ${deviceId})`, level: "info" }, ...(pc.connectionHistory || []).slice(0, 14)];
+          pc.version = (pc.version || 1) + 1;
+          pc.updatedAt = nowTs;
+          db.collarAssignments.unshift({
+            id: uid("ca"), farmId: fid, collarId: pc.id, action: "unassigned",
+            fromCattleId: targetCattleId, fromLabel: newLabel, toCattleId: null, toLabel: "Unassigned",
+            changedBy: user.name, changedRole: user.role, notes: `Replaced by collar ${deviceId}.`, createdAt: nowTs,
+          });
+        });
+      }
+    }
+
+    if (oldCid && oldCid !== targetCattleId && dev.deviceType === "GPS Collar") {
+      const oldCow = db.cattle.find((c) => c.id === oldCid && c.collarId === deviceId);
+      if (oldCow) { oldCow.collarId = "UNASSIGNED"; oldCow.version += 1; oldCow.updatedAt = nowTs; }
+    }
+    if (targetCattleId && dev.deviceType === "GPS Collar") {
+      const targetCow = db.cattle.find((c) => c.id === targetCattleId);
+      if (targetCow) { targetCow.collarId = deviceId; targetCow.version += 1; targetCow.updatedAt = nowTs; }
+    }
+
+    const action = targetCattleId && oldCid ? "moved" : targetCattleId ? "assigned" : "unassigned";
+    const wasAvailable = dev.connectionStatus === "available";
+    if (wasAvailable) dev.online = true;
+    const newStatus = !dev.online ? "offline" : !targetCattleId ? "unassigned" : dev.batteryPct <= 20 ? "low_battery" : "connected";
+
+    dev.cattleId = targetCattleId;
+    dev.earTag = newEar;
+    dev.animalName = newName;
+    dev.connectionStatus = newStatus;
+    dev.lastSyncAt = nowTs;
+    dev.connectionHistory = [{ ts: nowTs, event: `Collar ${action}: ${oldLabel} -> ${newLabel}`, level: "info" }, ...(dev.connectionHistory || []).slice(0, 14)];
+    dev.version = (dev.version || 1) + 1;
+    dev.updatedAt = nowTs;
+
+    const assignment = {
+      id: uid("ca"), farmId: fid, collarId: deviceId, action,
+      fromCattleId: oldCid, fromLabel: oldLabel, toCattleId: targetCattleId, toLabel: newLabel,
+      changedBy: user.name, changedRole: user.role, notes, createdAt: nowTs,
+    };
+    db.collarAssignments.unshift(assignment);
+    addAudit(db, fid, user, `Device ${action}`, "collar", deviceId, `${oldLabel} -> ${newLabel}`);
+    saveDb(db);
+    return { device: dev, assignment };
+  }
+
+  if (method === "PATCH" && /^\/api\/devices\/[^/]+$/.test(path)) {
+    requirePerm("manage_devices", "Only Owners and Veterinarians can update device settings or run diagnostic pings.");
+    const deviceId = path.split("/")[3];
+    const dev = db.collars.find((x) => x.id === deviceId);
+    if (!dev) throwApi(404, "Device not found.");
+    const nowTs = isoNow();
+    const interval = Number(payload.reportingIntervalMin ?? dev.reportingIntervalMin ?? 15);
+    if (![5, 10, 15, 30, 60].includes(interval)) {
+      throwApi(400, "Reporting interval must be 5, 10, 15, 30, or 60 minutes.");
+    }
+    const hist = [...(dev.connectionHistory || [])];
+    const sensors = { ...(dev.sensorStatus || {}) };
+
+    if (payload.ping) {
+      if (!dev.online) {
+        hist.unshift({ ts: nowTs, event: "Diagnostic ping timed out — device unreachable (Simulated)", level: "warning" });
+      } else {
+        dev.lastHeartbeat = nowTs;
+        dev.lastLocationAt = nowTs;
+        hist.unshift({ ts: nowTs, event: "Diagnostic ping acknowledged — sensors nominal (Simulated)", level: "ok" });
+      }
+    } else if (payload.clearAttention && dev.connectionStatus === "needs_attention") {
+      dev.connectionStatus = dev.cattleId ? "connected" : "unassigned";
+      sensors.tamper = "Closed / Intact (Checked)";
+      hist.unshift({ ts: nowTs, event: `Attention flag cleared after physical check by ${user.name}`, level: "ok" });
+    } else if (interval !== dev.reportingIntervalMin) {
+      hist.unshift({ ts: nowTs, event: `Location reporting interval set to every ${interval} min (Simulated)`, level: "info" });
+    }
+
+    dev.reportingIntervalMin = interval;
+    dev.lastSyncAt = nowTs;
+    dev.sensorStatus = sensors;
+    dev.connectionHistory = hist.slice(0, 15);
+    dev.version = (dev.version || 1) + 1;
+    dev.updatedAt = nowTs;
+    addAudit(db, dev.farmId, user, "Updated Device Settings", "collar", deviceId, `Interval: ${interval}m, Status: ${dev.connectionStatus}`);
+    saveDb(db);
+    return { device: dev };
   }
 
   if (method === "POST" && path === "/api/collars/firmware") {

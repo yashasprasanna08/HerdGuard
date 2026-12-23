@@ -348,13 +348,29 @@ def seed_starter_farm_data(conn, farm_id: str, farm_name: str, clat: float, clng
             ),
         )
         bat = 16 if i == 3 else (72 + (i * 5) % 26)
+        c_status = "low_battery" if bat <= 20 else "connected"
+        sensors = {
+            "gps": "Simulated 3D Fix",
+            "accelerometer": "Active (Simulated)",
+            "tamper": "Closed / Intact",
+            "solar": "Shaded" if bat < 25 else "Charging",
+        }
+        hist = [
+            {"ts": now_iso, "event": "Location & activity packet synced (Simulated)", "level": "warning" if bat <= 20 else "ok"},
+            {"ts": _iso(now - timedelta(minutes=15)), "event": "Routine LoRaWAN heartbeat received (Simulated)", "level": "ok"},
+        ]
         conn.execute(
             """
             INSERT INTO collars (
                 id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct,
                 solar_status, solar_mw, signal_rssi, signal_quality, network_type,
-                firmware_version, latest_firmware, firmware_status, last_heartbeat, version, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'LoRaWAN (Simulated)', ?, 'v3.4.2', ?, ?, 1, ?)
+                firmware_version, latest_firmware, firmware_status, last_heartbeat,
+                device_type, model, provider, connection_method, connection_status,
+                reporting_interval_min, last_location_at, last_sync_at,
+                sensor_status_json, connection_history_json, is_simulated, version, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'LoRaWAN (Simulated)', ?, 'v3.4.2', ?, ?,
+                      'GPS Collar', 'HG-Solar Pro v3', 'LoRaWAN Gateway (Demo)', 'provider_lora',
+                      ?, 15, ?, ?, ?, ?, 1, 1, ?)
             """,
             (
                 collar_id, farm_id, cid, tag, name, bat,
@@ -362,7 +378,7 @@ def seed_starter_farm_data(conn, farm_id: str, farm_name: str, clat: float, clng
                 -84 - (i % 4) * 6, "Strong" if i % 4 < 2 else "Good",
                 "v3.3.1" if i % 3 == 0 else "v3.4.2",
                 "update_available" if i % 3 == 0 else "up_to_date",
-                now_iso, now_iso,
+                now_iso, c_status, now_iso, now_iso, json.dumps(sensors), json.dumps(hist), now_iso,
             ),
         )
 
@@ -404,9 +420,86 @@ def seed_starter_farm_data(conn, farm_id: str, farm_name: str, clat: float, clng
     )
 
 
+def ensure_demo_devices_seeded(conn) -> None:
+    """Ensure spare unassigned/available collars and compatible sensors exist on farm-1."""
+    farm1 = conn.execute("SELECT id FROM farms WHERE id = 'farm-1'").fetchone()
+    if not farm1:
+        return
+    now = utc_now()
+    now_iso = _iso(now)
+    extra_devices = [
+        (
+            "CLR-4820", "farm-1", None, "", "", 1, 96, "Charging (Barn Shelf)", 180,
+            -74, "Strong", "LoRaWAN (Simulated)", "v3.4.2", "v3.4.2", "up_to_date",
+            _iso(now - timedelta(minutes=6)), "GPS Collar", "HG-Solar Pro v3",
+            "LoRaWAN Gateway (Demo)", "qr_code", "unassigned", 30,
+            _iso(now - timedelta(minutes=6)), _iso(now - timedelta(minutes=6)),
+            json.dumps({"gps": "Standby (Barn)", "accelerometer": "Idle", "tamper": "Closed / Intact", "solar": "Trickle Charging"}),
+            json.dumps([
+                {"ts": _iso(now - timedelta(minutes=6)), "event": "Spare collar checked in — ready to assign (Simulated)", "level": "ok"},
+                {"ts": _iso(now - timedelta(days=9)), "event": "Unassigned from HG-121 Briar after battery check", "level": "info"},
+            ]),
+        ),
+        (
+            "CLR-4821", "farm-1", None, "", "", 0, 88, "Ready (Unpaired)", 0,
+            -68, "Strong", "Bluetooth LE (Simulated)", "v3.4.2", "v3.4.2", "up_to_date",
+            _iso(now - timedelta(minutes=2)), "GPS Collar", "HG-Solar Pro v3",
+            "Bluetooth LE Local (Demo)", "bluetooth", "available", 15,
+            _iso(now - timedelta(minutes=2)), _iso(now - timedelta(minutes=2)),
+            json.dumps({"gps": "Awaiting pairing", "accelerometer": "Standby", "tamper": "Closed / Intact", "solar": "Ready"}),
+            json.dumps([
+                {"ts": _iso(now - timedelta(minutes=2)), "event": "Discovered nearby via demo Bluetooth scan — ready to connect", "level": "info"},
+            ]),
+        ),
+        (
+            "EAR-9104", "farm-1", "c-109", "HG-109", "Buttercup", 1, 84, "Internal Cell (3-yr)", 0,
+            -81, "Strong", "NB-IoT / UHF (Simulated)", "v2.1.4", "v2.1.4", "up_to_date",
+            _iso(now - timedelta(minutes=4)), "Smart Ear Tag", "HG-BioTag Temp + Rumin",
+            "Cellular NB-IoT Gateway (Demo)", "device_id", "connected", 10,
+            _iso(now - timedelta(minutes=4)), _iso(now - timedelta(minutes=4)),
+            json.dumps({"gps": "Zone Gateway Triangulated", "accelerometer": "Active (Simulated)", "temperature": "39.4 °C (Elevated Sim)", "tamper": "N/A"}),
+            json.dumps([
+                {"ts": _iso(now - timedelta(minutes=4)), "event": "Ear-tag rumination & temperature telemetry synced (Simulated)", "level": "ok"},
+                {"ts": _iso(now - timedelta(hours=2)), "event": "Elevated ear-canal temperature trend flagged (Simulated)", "level": "warning"},
+            ]),
+        ),
+    ]
+    for d in extra_devices:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO collars (
+                id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct, solar_status, solar_mw,
+                signal_rssi, signal_quality, network_type, firmware_version, latest_firmware, firmware_status,
+                last_heartbeat, device_type, model, provider, connection_method, connection_status,
+                reporting_interval_min, last_location_at, last_sync_at,
+                sensor_status_json, connection_history_json, is_simulated, version, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
+            """,
+            (*d, now_iso),
+        )
+
+    assign_rows = [
+        ("ca-1", "farm-1", "CLR-4801", "assigned", None, "Unassigned", "c-104", "HG-104 Clover", "Claire Henderson", "owner", "Initial spring pasture collar fitting.", _iso(now - timedelta(days=45))),
+        ("ca-2", "farm-1", "CLR-4820", "unassigned", "c-121", "HG-121 Briar", None, "Unassigned", "Claire Henderson", "owner", "Swapped to spare shelf after battery pack inspection.", _iso(now - timedelta(days=9))),
+        ("ca-3", "farm-1", "EAR-9104", "assigned", None, "Unassigned", "c-109", "HG-109 Buttercup", "Dr. Priya Nair, DVM", "vet", "Fitted smart ear-tag sensor for sick-pen recovery monitoring.", _iso(now - timedelta(days=2))),
+    ]
+    for ar in assign_rows:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO collar_assignments (
+                id, farm_id, collar_id, action, from_cattle_id, from_label, to_cattle_id, to_label,
+                changed_by, changed_role, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ar,
+        )
+    conn.commit()
+
+
 def seed_if_empty(conn) -> None:
     existing = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
     if existing > 0:
+        ensure_demo_devices_seeded(conn)
         return
 
     now = utc_now()
@@ -811,17 +904,51 @@ def seed_if_empty(conn) -> None:
         solar_status = "Offline" if not online else ("Shaded / Low" if bat < 25 else "Charging (Sun)")
         solar_mw = 0 if not online else (42 if bat < 25 else 285 + (idx % 4) * 35)
         fw_status = "up_to_date" if fw == "v3.4.2" else "update_available"
+        conn_st = (
+            "offline" if not online
+            else ("low_battery" if bat <= 20
+                  else ("needs_attention" if collar_id == "CLR-4803" else "connected"))
+        )
+        sensors = {
+            "gps": "No Signal" if not online else "Simulated 3D Fix",
+            "accelerometer": "No Signal" if not online else "Active (Simulated)",
+            "tamper": "Tamper Triggered" if collar_id == "CLR-4803" else "Closed / Intact",
+            "solar": solar_status,
+        }
+        hist = [
+            {
+                "ts": last_seen,
+                "event": (
+                    "Missed 8 scheduled LoRaWAN heartbeats" if not online
+                    else ("Strap tamper shock detected near East Gate (Simulated)" if collar_id == "CLR-4803"
+                          else ("Battery below 15% threshold — check solar panel (Simulated)" if bat <= 20
+                                else "Location & activity packet synced (Simulated)"))
+                ),
+                "level": "warning" if (not online or collar_id == "CLR-4803" or bat <= 20) else "ok",
+            },
+            {
+                "ts": _iso(now - timedelta(hours=1, minutes=idx % 15)),
+                "event": "Periodic pasture telemetry sync completed (Simulated)",
+                "level": "ok",
+            },
+        ]
         conn.execute(
             """
             INSERT INTO collars (
                 id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct,
                 solar_status, solar_mw, signal_rssi, signal_quality, network_type,
-                firmware_version, latest_firmware, firmware_status, last_heartbeat, version, updated_at
-            ) VALUES (?, 'farm-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LoRaWAN (Simulated)', ?, 'v3.4.2', ?, ?, 1, ?)
+                firmware_version, latest_firmware, firmware_status, last_heartbeat,
+                device_type, model, provider, connection_method, connection_status,
+                reporting_interval_min, last_location_at, last_sync_at,
+                sensor_status_json, connection_history_json, is_simulated, version, updated_at
+            ) VALUES (?, 'farm-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LoRaWAN (Simulated)', ?, 'v3.4.2', ?, ?,
+                      'GPS Collar', 'HG-Solar Pro v3', 'LoRaWAN Gateway (Demo)', 'provider_lora',
+                      ?, 15, ?, ?, ?, ?, 1, 1, ?)
             """,
             (
                 collar_id, cid, tag, name, online, bat, solar_status, solar_mw,
-                rssi, sig_q, fw, fw_status, last_seen, now_iso,
+                rssi, sig_q, fw, fw_status, last_seen, conn_st, last_seen, now_iso,
+                json.dumps(sensors), json.dumps(hist), now_iso,
             ),
         )
 
@@ -1048,4 +1175,5 @@ def seed_if_empty(conn) -> None:
 
     # 10. Seed Farm 2 cattle & alerts cleanly using starter helper
     seed_starter_farm_data(conn, "farm-2", "Cedar Creek Beef Ranch", 45.6768, -111.0429, 6, "Claire Henderson")
+    ensure_demo_devices_seeded(conn)
     conn.commit()

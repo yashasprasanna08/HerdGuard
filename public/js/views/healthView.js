@@ -5,7 +5,8 @@
  * - Explicitly framed as indicators for review, NOT veterinary diagnoses
  */
 
-import { state, locateAnimalOnMap, openAnimalProfile, updateAlert, notify } from "../state/store.js";
+import { state, locateAnimalOnMap, openAnimalProfile, openDeviceDetail, updateAlert, notify } from "../state/store.js";
+import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { escapeHtml, formatRelativeTime, formatTemp } from "../utils/format.js";
 
@@ -157,6 +158,10 @@ export function renderHealthView() {
         ${
           selectedCow
             ? `
+            ${(() => {
+              const cl = state.collars.find((c) => c.cattleId === selectedCow.id);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">${renderDeviceFreshnessStrip(cl)}${cl ? `<button type="button" class="btn btn-sm btn-secondary" style="min-height:32px;padding:3px 9px;font-size:0.78rem;" data-hl-device="${escapeHtml(cl.id)}">Device Details</button>` : ""}</div>`;
+            })()}
             <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.82rem;">
               <span><strong style="color:#2D6A4F;">■</strong> Grazing</span>
               <span><strong style="color:#52B788;">■</strong> Rumination</span>
@@ -287,6 +292,9 @@ export function mountHealthView(root) {
   );
   root.querySelectorAll("[data-hl-locate]").forEach((b) =>
     b.addEventListener("click", () => locateAnimalOnMap(b.dataset.hlLocate))
+  );
+  root.querySelectorAll("[data-hl-device]").forEach((b) =>
+    b.addEventListener("click", () => openDeviceDetail(b.dataset.hlDevice))
   );
   root.querySelectorAll("[data-hl-ack]").forEach((b) =>
     b.addEventListener("click", () => updateAlert(b.dataset.hlAck, { status: "acknowledged" }))

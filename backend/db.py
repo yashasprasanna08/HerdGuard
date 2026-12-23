@@ -1,7 +1,8 @@
-"""SQLite persistence layer for HerdGuard."""
+"""SQLite persistence layer for HerdGuard (with idempotent migrations)."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -100,9 +101,9 @@ CREATE TABLE IF NOT EXISTS cattle (
 CREATE TABLE IF NOT EXISTS collars (
     id TEXT PRIMARY KEY,
     farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
-    cattle_id TEXT NOT NULL REFERENCES cattle(id) ON DELETE CASCADE,
-    ear_tag TEXT NOT NULL,
-    animal_name TEXT NOT NULL,
+    cattle_id TEXT REFERENCES cattle(id) ON DELETE SET NULL,
+    ear_tag TEXT NOT NULL DEFAULT '',
+    animal_name TEXT NOT NULL DEFAULT '',
     online INTEGER NOT NULL DEFAULT 1,
     battery_pct INTEGER NOT NULL,
     solar_status TEXT NOT NULL,
@@ -114,8 +115,36 @@ CREATE TABLE IF NOT EXISTS collars (
     latest_firmware TEXT NOT NULL,
     firmware_status TEXT NOT NULL,
     last_heartbeat TEXT NOT NULL,
+    device_type TEXT NOT NULL DEFAULT 'GPS Collar',
+    model TEXT NOT NULL DEFAULT 'HG-Solar Pro v3',
+    provider TEXT NOT NULL DEFAULT 'LoRaWAN Gateway (Demo)',
+    connection_method TEXT NOT NULL DEFAULT 'provider_lora',
+    connection_status TEXT NOT NULL DEFAULT 'connected' CHECK(connection_status IN (
+        'available', 'connecting', 'connected', 'offline', 'low_battery', 'needs_attention', 'unassigned'
+    )),
+    reporting_interval_min INTEGER NOT NULL DEFAULT 15,
+    last_location_at TEXT NOT NULL DEFAULT '',
+    last_sync_at TEXT NOT NULL DEFAULT '',
+    sensor_status_json TEXT NOT NULL DEFAULT '{}',
+    connection_history_json TEXT NOT NULL DEFAULT '[]',
+    is_simulated INTEGER NOT NULL DEFAULT 1,
     version INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collar_assignments (
+    id TEXT PRIMARY KEY,
+    farm_id TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+    collar_id TEXT NOT NULL REFERENCES collars(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK(action IN ('assigned', 'moved', 'unassigned', 'paired')),
+    from_cattle_id TEXT,
+    from_label TEXT NOT NULL DEFAULT '',
+    to_cattle_id TEXT,
+    to_label TEXT NOT NULL DEFAULT '',
+    changed_by TEXT NOT NULL,
+    changed_role TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS alerts (
@@ -226,6 +255,7 @@ CREATE INDEX IF NOT EXISTS idx_zones_farm ON zones(farm_id);
 CREATE INDEX IF NOT EXISTS idx_records_cattle ON health_records(cattle_id);
 CREATE INDEX IF NOT EXISTS idx_records_farm ON health_records(farm_id);
 CREATE INDEX IF NOT EXISTS idx_collars_farm ON collars(farm_id);
+CREATE INDEX IF NOT EXISTS idx_collar_assign_farm ON collar_assignments(farm_id, collar_id);
 CREATE INDEX IF NOT EXISTS idx_audit_farm ON audit_logs(farm_id);
 """
 
@@ -239,8 +269,57 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_collars_if_needed(conn: sqlite3.Connection) -> None:
+    cols = {row["name"]: row for row in conn.execute("PRAGMA table_info(collars)").fetchall()}
+    needs_rebuild = "cattle_id" in cols and cols["cattle_id"]["notnull"] == 1
+    if needs_rebuild:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute("ALTER TABLE collars RENAME TO collars_old;")
+        conn.executescript(SCHEMA_SQL)
+        old_rows = conn.execute("SELECT * FROM collars_old").fetchall()
+        for r in old_rows:
+            online = bool(r["online"])
+            bat = int(r["battery_pct"])
+            status = "offline" if not online else ("low_battery" if bat <= 20 else ("needs_attention" if r["id"] == "CLR-4803" else "connected"))
+            sensors = json.dumps({
+                "gps": "No Signal" if not online else "Simulated 3D Fix",
+                "accelerometer": "No Signal" if not online else "Active (Simulated)",
+                "tamper": "Tamper Triggered" if r["id"] == "CLR-4803" else "Closed / Intact",
+                "solar": r["solar_status"],
+            })
+            history = json.dumps([
+                {"ts": r["last_heartbeat"], "event": "Heartbeat synced (Simulated)" if online else "Missed scheduled heartbeat", "level": "ok" if online else "warning"},
+            ])
+            conn.execute(
+                """
+                INSERT INTO collars (
+                    id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct,
+                    solar_status, solar_mw, signal_rssi, signal_quality, network_type,
+                    firmware_version, latest_firmware, firmware_status, last_heartbeat,
+                    device_type, model, provider, connection_method, connection_status,
+                    reporting_interval_min, last_location_at, last_sync_at,
+                    sensor_status_json, connection_history_json, is_simulated, version, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                          'GPS Collar', 'HG-Solar Pro v3', 'LoRaWAN Gateway (Demo)', 'provider_lora',
+                          ?, 15, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                (
+                    r["id"], r["farm_id"], r["cattle_id"], r["ear_tag"], r["animal_name"],
+                    r["online"], r["battery_pct"], r["solar_status"], r["solar_mw"],
+                    r["signal_rssi"], r["signal_quality"], r["network_type"],
+                    r["firmware_version"], r["latest_firmware"], r["firmware_status"],
+                    r["last_heartbeat"], status, r["last_heartbeat"], r["updated_at"],
+                    sensors, history, r["version"], r["updated_at"],
+                ),
+            )
+        conn.execute("DROP TABLE collars_old;")
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.commit()
+
+
 def init_db(db_path: Path | None = None) -> sqlite3.Connection:
     conn = get_connection(db_path)
     conn.executescript(SCHEMA_SQL)
+    _migrate_collars_if_needed(conn)
     conn.commit()
     return conn

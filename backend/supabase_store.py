@@ -240,9 +240,9 @@ def upsert_collar(cl: dict[str, Any]) -> None:
     _request("POST", "collars?on_conflict=id", {
         "id": cl["id"],
         "farm_id": cl["farmId"],
-        "cattle_id": cl["cattleId"],
-        "ear_tag": cl["earTag"],
-        "animal_name": cl["animalName"],
+        "cattle_id": cl.get("cattleId") or None,
+        "ear_tag": cl.get("earTag") or "",
+        "animal_name": cl.get("animalName") or "",
         "online": bool(cl["online"]),
         "battery_pct": cl["batteryPct"],
         "solar_status": cl["solarStatus"],
@@ -254,8 +254,36 @@ def upsert_collar(cl: dict[str, Any]) -> None:
         "latest_firmware": cl["latestFirmware"],
         "firmware_status": cl["firmwareStatus"],
         "last_heartbeat": cl["lastHeartbeat"],
+        "device_type": cl.get("deviceType") or "GPS Collar",
+        "model": cl.get("model") or "HG-Solar Pro v3",
+        "provider": cl.get("provider") or "LoRaWAN Gateway (Demo)",
+        "connection_method": cl.get("connectionMethod") or "provider_lora",
+        "connection_status": cl.get("connectionStatus") or "connected",
+        "reporting_interval_min": cl.get("reportingIntervalMin") or 15,
+        "last_location_at": cl.get("lastLocationAt") or cl["lastHeartbeat"],
+        "last_sync_at": cl.get("lastSyncAt") or cl["updatedAt"],
+        "sensor_status": cl.get("sensorStatus") or {},
+        "connection_history": cl.get("connectionHistory") or [],
+        "is_simulated": bool(cl.get("isSimulated", True)),
         "version": cl["version"],
         "updated_at": cl["updatedAt"],
+    }, prefer="resolution=merge-duplicates,return=minimal")
+
+
+def insert_collar_assignment(entry: dict[str, Any]) -> None:
+    _request("POST", "collar_assignments?on_conflict=id", {
+        "id": entry["id"],
+        "farm_id": entry["farmId"],
+        "collar_id": entry["collarId"],
+        "action": entry["action"],
+        "from_cattle_id": entry.get("fromCattleId") or None,
+        "from_label": entry.get("fromLabel") or "",
+        "to_cattle_id": entry.get("toCattleId") or None,
+        "to_label": entry.get("toLabel") or "",
+        "changed_by": entry["changedBy"],
+        "changed_role": entry["changedRole"],
+        "notes": entry.get("notes") or "",
+        "created_at": entry["createdAt"],
     }, prefer="resolution=merge-duplicates,return=minimal")
 
 

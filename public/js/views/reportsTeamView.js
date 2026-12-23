@@ -29,6 +29,7 @@ const PERM_ROWS = [
   ["Log clinical treatments, vaccinations & withdrawal holds", true, false, true],
   ["Edit animal group, weight & clinical records", true, false, true],
   ["Draw, edit, schedule & delete virtual fence zones", true, false, false],
+  ["Connect, assign, move & configure GPS collars/sensors", true, false, true],
   ["Deploy staged collar firmware updates", true, false, false],
   ["Manage team members, farm settings & integrations", true, false, false],
   ["Export CSV & PDF compliance reports", true, true, true],

@@ -470,6 +470,85 @@ class HerdGuardVerificationTests(unittest.TestCase):
         self.assertIsNotNone(me_data["user"], "Signed cookie should survive serverless session table reset")
         self.assertEqual(me_data["user"]["role"], "owner")
 
+    def test_07_gps_collar_devices_connect_assign_and_rbac(self):
+        # 1. Verify Worker cannot connect, assign, or update devices
+        worker = ApiClient(self.base_url)
+        st, _, _ = worker.request("POST", "/api/auth/demo-login", {"role": "worker"})
+        self.assertEqual(st, 200)
+        st_w1, _, _ = worker.request("POST", "/api/devices/connect", {"farmId": "farm-1", "deviceId": "CLR-9991", "connectionMethod": "bluetooth"})
+        self.assertEqual(st_w1, 403)
+        st_w2, _, _ = worker.request("POST", "/api/devices/CLR-4820/assign", {"cattleId": "c-104"})
+        self.assertEqual(st_w2, 403)
+        st_w3, _, _ = worker.request("PATCH", "/api/devices/CLR-4801", {"reportingIntervalMin": 30})
+        self.assertEqual(st_w3, 403)
+
+        # 2. Owner sees enriched devices (all key states) & assignment history in bootstrap
+        owner = ApiClient(self.base_url)
+        st, _, _ = owner.request("POST", "/api/auth/demo-login", {"role": "owner"})
+        self.assertEqual(st, 200)
+        st, _, boot = owner.request("GET", "/api/bootstrap?farmId=farm-1")
+        self.assertEqual(st, 200)
+        by_id = {d["id"]: d for d in boot["collars"]}
+        self.assertIn("CLR-4820", by_id)
+        self.assertEqual(by_id["CLR-4820"]["connectionStatus"], "unassigned")
+        self.assertIn("CLR-4821", by_id)
+        self.assertEqual(by_id["CLR-4821"]["connectionStatus"], "available")
+        self.assertIn("EAR-9104", by_id)
+        self.assertEqual(by_id["EAR-9104"]["deviceType"], "Smart Ear Tag")
+        self.assertEqual(by_id["CLR-4803"]["connectionStatus"], "needs_attention")
+        self.assertEqual(by_id["CLR-4812"]["connectionStatus"], "low_battery")
+        self.assertEqual(by_id["CLR-4813"]["connectionStatus"], "offline")
+        self.assertGreaterEqual(len(boot.get("collarAssignments", [])), 3)
+
+        # 3. Connect a new simulated device via QR / Device ID (unassigned first)
+        st, _, conn_res = owner.request("POST", "/api/devices/connect", {
+            "farmId": "farm-1",
+            "deviceId": "CLR-5501",
+            "deviceType": "GPS Collar",
+            "connectionMethod": "qr_code",
+            "reportingIntervalMin": 10,
+            "notes": "Demo bench pairing test",
+        })
+        self.assertEqual(st, 201, conn_res)
+        self.assertEqual(conn_res["device"]["connectionStatus"], "unassigned")
+        self.assertTrue(conn_res["device"]["isSimulated"])
+        self.assertEqual(conn_res["device"]["reportingIntervalMin"], 10)
+        self.assertEqual(conn_res["assignment"]["action"], "paired")
+
+        # 4. Assign -> Move -> Unassign lifecycle with Vet role too
+        vet = ApiClient(self.base_url)
+        st, _, _ = vet.request("POST", "/api/auth/demo-login", {"role": "vet"})
+        self.assertEqual(st, 200)
+
+        st, _, asg1 = vet.request("POST", "/api/devices/CLR-5501/assign", {"cattleId": "c-115", "notes": "Assign to Poppy"})
+        self.assertEqual(st, 200, asg1)
+        self.assertEqual(asg1["device"]["connectionStatus"], "connected")
+        self.assertEqual(asg1["device"]["cattleId"], "c-115")
+        self.assertEqual(asg1["assignment"]["action"], "assigned")
+
+        st, _, asg2 = vet.request("POST", "/api/devices/CLR-5501/assign", {"cattleId": "c-121", "notes": "Move to Briar"})
+        self.assertEqual(st, 200, asg2)
+        self.assertEqual(asg2["device"]["cattleId"], "c-121")
+        self.assertEqual(asg2["assignment"]["action"], "moved")
+        self.assertIn("HG-115", asg2["assignment"]["fromLabel"])
+        self.assertIn("HG-121", asg2["assignment"]["toLabel"])
+
+        st, _, asg3 = vet.request("POST", "/api/devices/CLR-5501/assign", {"cattleId": None, "notes": "Return to spare shelf"})
+        self.assertEqual(st, 200, asg3)
+        self.assertIsNone(asg3["device"]["cattleId"])
+        self.assertEqual(asg3["device"]["connectionStatus"], "unassigned")
+        self.assertEqual(asg3["assignment"]["action"], "unassigned")
+
+        # 5. Diagnostics: reporting interval, simulated ping, and clearing needs_attention
+        st, _, p1 = owner.request("PATCH", "/api/devices/CLR-4803", {"clearAttention": True})
+        self.assertEqual(st, 200, p1)
+        self.assertEqual(p1["device"]["connectionStatus"], "connected")
+
+        st, _, p2 = owner.request("PATCH", "/api/devices/CLR-5501", {"reportingIntervalMin": 30, "ping": True})
+        self.assertEqual(st, 200, p2)
+        self.assertEqual(p2["device"]["reportingIntervalMin"], 30)
+        self.assertGreaterEqual(len(p2["device"]["connectionHistory"]), 2)
+
 
 if __name__ == "__main__":
     print("Running HerdGuard automated verification suite...")

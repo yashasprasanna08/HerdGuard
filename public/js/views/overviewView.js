@@ -9,11 +9,13 @@ import {
   navigate,
   locateAnimalOnMap,
   openAnimalProfile,
+  openDeviceDetail,
   updateAlert,
   loadBootstrap,
   isOffline,
   notify,
 } from "../state/store.js";
+import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { apiRequest } from "../services/apiClient.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
 import { showToast } from "../components/toast.js";
@@ -80,6 +82,7 @@ export function renderOverviewView() {
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         <button type="button" class="btn btn-primary" data-ov-nav="map">Open Live Map</button>
+        <button type="button" class="btn btn-soft" data-ov-nav="devices">GPS Devices</button>
         <button type="button" class="btn btn-secondary" data-ov-nav="herd">Browse Herd Records</button>
       </div>
     </div>
@@ -165,6 +168,10 @@ export function renderOverviewView() {
                         <span><strong>Location:</strong> ${escapeHtml(a.locationText)}</span>
                         ${a.assignedTo ? `<span><strong>Assigned:</strong> ${escapeHtml(a.assignedTo)}</span>` : ""}
                       </div>
+                      ${(() => {
+                        const cl = a.cattleId ? state.collars.find((c) => c.cattleId === a.cattleId) : null;
+                        return cl ? renderDeviceFreshnessStrip(cl) : "";
+                      })()}
 
                       <div class="alert-actions">
                         ${a.cattleId ? `<button type="button" class="btn btn-primary btn-sm" data-ov-locate="${escapeHtml(a.cattleId)}">Locate on Map</button>` : ""}

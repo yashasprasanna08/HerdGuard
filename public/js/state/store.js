@@ -23,6 +23,7 @@ export const state = {
   activeFarm: null,
   cattle: [],
   collars: [],
+  collarAssignments: [],
   alerts: [],
   zones: [],
   records: [],
@@ -35,6 +36,7 @@ export const state = {
   showSetupWizard: false,
   selectedAnimalId: null,
   herdProfileId: null,
+  selectedDeviceId: null,
   mobileDrawerOpen: false,
   notifPanelOpen: false,
   userMenuOpen: false,
@@ -87,6 +89,7 @@ async function persistSnapshot() {
     activeFarm: state.activeFarm,
     cattle: state.cattle,
     collars: state.collars,
+    collarAssignments: state.collarAssignments,
     alerts: state.alerts,
     zones: state.zones,
     records: state.records,
@@ -153,6 +156,7 @@ export async function bootApp() {
         activeFarm: cached.activeFarm,
         cattle: cached.cattle || [],
         collars: cached.collars || [],
+        collarAssignments: cached.collarAssignments || [],
         alerts: cached.alerts || [],
         zones: cached.zones || [],
         records: cached.records || [],
@@ -183,6 +187,7 @@ export async function loadBootstrap(farmId = null) {
     state.activeFarm = data.activeFarm || null;
     state.cattle = data.cattle || [];
     state.collars = data.collars || [];
+    state.collarAssignments = data.collarAssignments || [];
     state.alerts = data.alerts || [];
     state.zones = data.zones || [];
     state.records = data.records || [];
@@ -233,6 +238,14 @@ export function locateAnimalOnMap(cattleId) {
 export function openAnimalProfile(cattleId) {
   state.herdProfileId = cattleId;
   state.route = "herd";
+  state.mobileDrawerOpen = false;
+  state.notifPanelOpen = false;
+  notify();
+}
+
+export function openDeviceDetail(deviceId) {
+  state.selectedDeviceId = deviceId;
+  state.route = "devices";
   state.mobileDrawerOpen = false;
   state.notifPanelOpen = false;
   notify();

@@ -25,6 +25,7 @@ export const NAV_ITEMS = [
   { id: "health", label: "Health & Behavior", icon: "♥", mobilePrimary: false },
   { id: "repro", label: "Reproduction", icon: "✦", mobilePrimary: false },
   { id: "herd", label: "Herd & Records", icon: "▤", mobilePrimary: true },
+  { id: "devices", label: "Devices", icon: "◈", mobilePrimary: false },
   { id: "diagnostics", label: "Offline & Collars", icon: "⚡", mobilePrimary: false },
   { id: "reports", label: "Reports & Team", icon: "☰", mobilePrimary: false },
 ];
@@ -35,6 +36,9 @@ function badgeCountFor(routeId) {
   if (routeId === "fencing") return activeAlerts.filter((a) => a.category === "fence" || a.category === "security").length;
   if (routeId === "health") return activeAlerts.filter((a) => a.category === "health").length;
   if (routeId === "repro") return activeAlerts.filter((a) => a.category === "reproduction").length;
+  if (routeId === "devices") {
+    return state.collars.filter((c) => !c.online || c.batteryPct <= 20 || c.connectionStatus === "needs_attention").length;
+  }
   if (routeId === "diagnostics") {
     return (
       activeAlerts.filter((a) => a.category === "collar").length +

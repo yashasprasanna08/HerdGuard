@@ -118,12 +118,13 @@ def _serialize_cattle(row) -> dict[str, Any]:
 
 
 def _serialize_collar(row) -> dict[str, Any]:
+    keys = row.keys()
     return {
         "id": row["id"],
         "farmId": row["farm_id"],
         "cattleId": row["cattle_id"],
-        "earTag": row["ear_tag"],
-        "animalName": row["animal_name"],
+        "earTag": row["ear_tag"] or "",
+        "animalName": row["animal_name"] or "",
         "online": bool(row["online"]),
         "batteryPct": row["battery_pct"],
         "solarStatus": row["solar_status"],
@@ -135,8 +136,36 @@ def _serialize_collar(row) -> dict[str, Any]:
         "latestFirmware": row["latest_firmware"],
         "firmwareStatus": row["firmware_status"],
         "lastHeartbeat": row["last_heartbeat"],
+        "deviceType": row["device_type"] if "device_type" in keys else "GPS Collar",
+        "model": row["model"] if "model" in keys else "HG-Solar Pro v3",
+        "provider": row["provider"] if "provider" in keys else "LoRaWAN Gateway (Demo)",
+        "connectionMethod": row["connection_method"] if "connection_method" in keys else "provider_lora",
+        "connectionStatus": row["connection_status"] if "connection_status" in keys else ("offline" if not row["online"] else "connected"),
+        "reportingIntervalMin": row["reporting_interval_min"] if "reporting_interval_min" in keys else 15,
+        "lastLocationAt": (row["last_location_at"] or row["last_heartbeat"]) if "last_location_at" in keys else row["last_heartbeat"],
+        "lastSyncAt": (row["last_sync_at"] or row["updated_at"]) if "last_sync_at" in keys else row["updated_at"],
+        "sensorStatus": _json_loads(row["sensor_status_json"], {}) if "sensor_status_json" in keys else {},
+        "connectionHistory": _json_loads(row["connection_history_json"], []) if "connection_history_json" in keys else [],
+        "isSimulated": bool(row["is_simulated"]) if "is_simulated" in keys else True,
         "version": row["version"],
         "updatedAt": row["updated_at"],
+    }
+
+
+def _serialize_assignment(row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "farmId": row["farm_id"],
+        "collarId": row["collar_id"],
+        "action": row["action"],
+        "fromCattleId": row["from_cattle_id"],
+        "fromLabel": row["from_label"] or "",
+        "toCattleId": row["to_cattle_id"],
+        "toLabel": row["to_label"] or "",
+        "changedBy": row["changed_by"],
+        "changedRole": row["changed_role"],
+        "notes": row["notes"] or "",
+        "createdAt": row["created_at"],
     }
 
 
@@ -677,6 +706,7 @@ def handle_api_request(
                     "activeFarm": None,
                     "cattle": [],
                     "collars": [],
+                    "collarAssignments": [],
                     "alerts": [],
                     "zones": [],
                     "records": [],
@@ -695,6 +725,7 @@ def handle_api_request(
 
             cattle = [_serialize_cattle(r) for r in conn.execute("SELECT * FROM cattle WHERE farm_id = ? ORDER BY ear_tag", (fid,)).fetchall()]
             collars = [_serialize_collar(r) for r in conn.execute("SELECT * FROM collars WHERE farm_id = ? ORDER BY id", (fid,)).fetchall()]
+            collar_assignments = [_serialize_assignment(r) for r in conn.execute("SELECT * FROM collar_assignments WHERE farm_id = ? ORDER BY created_at DESC LIMIT 100", (fid,)).fetchall()]
             alerts = [_serialize_alert(r) for r in conn.execute("SELECT * FROM alerts WHERE farm_id = ? ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END, created_at DESC", (fid,)).fetchall()]
             zones = [_serialize_zone(r) for r in conn.execute("SELECT * FROM zones WHERE farm_id = ? ORDER BY name", (fid,)).fetchall()]
             records = [_serialize_record(r) for r in conn.execute("SELECT * FROM health_records WHERE farm_id = ? ORDER BY recorded_at DESC", (fid,)).fetchall()]
@@ -708,6 +739,7 @@ def handle_api_request(
                 "activeFarm": active_farm,
                 "cattle": cattle,
                 "collars": collars,
+                "collarAssignments": collar_assignments,
                 "alerts": alerts,
                 "zones": zones,
                 "records": records,
@@ -886,11 +918,21 @@ def handle_api_request(
                 INSERT INTO collars (
                     id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct, solar_status,
                     solar_mw, signal_rssi, signal_quality, network_type, firmware_version,
-                    latest_firmware, firmware_status, last_heartbeat, version, updated_at
+                    latest_firmware, firmware_status, last_heartbeat,
+                    device_type, model, provider, connection_method, connection_status,
+                    reporting_interval_min, last_location_at, last_sync_at,
+                    sensor_status_json, connection_history_json, is_simulated, version, updated_at
                 ) VALUES (?, ?, ?, ?, ?, 1, 96, 'Charging (Sun)', 320, -80, 'Strong', 'LoRaWAN (Simulated)',
-                          'v3.4.2', 'v3.4.2', 'up_to_date', ?, 1, ?)
+                          'v3.4.2', 'v3.4.2', 'up_to_date', ?,
+                          'GPS Collar', 'HG-Solar Pro v3', 'LoRaWAN Gateway (Demo)', 'device_id',
+                          'connected', 15, ?, ?, ?, ?, 1, 1, ?)
                 """,
-                (collar_id, fid, cid, ear_tag, name, now_iso, now_iso),
+                (
+                    collar_id, fid, cid, ear_tag, name, now_iso, now_iso, now_iso,
+                    json.dumps({"gps": "Simulated 3D Fix", "accelerometer": "Active (Simulated)", "tamper": "Closed / Intact", "solar": "Charging (Sun)"}),
+                    json.dumps([{"ts": now_iso, "event": "Paired with newly registered animal (Simulated)", "level": "ok"}]),
+                    now_iso,
+                ),
             )
             _log_audit(conn, fid, user, "Registered New Animal", "cattle", f"{ear_tag} {name}", f"Breed: {breed}, Group: {group_name}")
             conn.commit()
@@ -1073,6 +1115,282 @@ def handle_api_request(
             conn.commit()
             supabase_store.delete_zone(zid)
             return json_resp(200, {"deleted": zid})
+
+        # ---- GPS COLLAR DEVICES (CONNECT, ASSIGN/MOVE/UNASSIGN, DIAGNOSTICS) ----
+        if method == "POST" and path == "/api/devices/connect":
+            _require_perm(user, "manage_devices", "Only Owners and Veterinarians can pair or connect collar devices.")
+            fid = body.get("farmId") or user["activeFarmId"]
+            device_id = str(body.get("deviceId", "")).strip().upper()
+            if len(device_id) < 4 or not re.match(r"^[A-Z0-9_-]+$", device_id):
+                raise ApiError(400, "Enter a valid Device / Collar ID (at least 4 letters, numbers, or hyphens).")
+            device_type = str(body.get("deviceType") or "GPS Collar").strip()
+            model = str(body.get("model") or ("HG-BioTag Temp + Rumin" if "Ear" in device_type else ("HG-RumenBolus v2" if "Bolus" in device_type else "HG-Solar Pro v3"))).strip()
+            conn_method = str(body.get("connectionMethod") or "device_id").strip()
+            provider_map = {
+                "bluetooth": ("Bluetooth LE Local (Demo)", "Bluetooth LE (Simulated)"),
+                "qr_code": ("QR / LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"),
+                "device_id": ("Manual DevEUI / LoRaWAN (Demo)", "LoRaWAN (Simulated)"),
+                "provider_lora": ("LoRaWAN — TTN / ChirpStack (Demo)", "LoRaWAN (Simulated)"),
+                "provider_nbiot": ("Cellular NB-IoT / LTE-M (Demo)", "NB-IoT (Simulated)"),
+                "provider_satellite": ("Satellite Collar Gateway (Demo)", "Satellite (Simulated)"),
+            }
+            provider, net_type = provider_map.get(conn_method, ("LoRaWAN Gateway (Demo)", "LoRaWAN (Simulated)"))
+            interval_min = int(body.get("reportingIntervalMin") or 15)
+            if interval_min not in (5, 10, 15, 30, 60):
+                interval_min = 15
+
+            cattle_id = body.get("cattleId") or None
+            ear_tag, animal_name = "", ""
+            if cattle_id:
+                cow = conn.execute("SELECT * FROM cattle WHERE id = ? AND farm_id = ?", (cattle_id, fid)).fetchone()
+                if not cow:
+                    raise ApiError(404, "Selected animal not found on this farm.")
+                ear_tag, animal_name = cow["ear_tag"], cow["name"]
+
+            now_iso = auth.iso_now()
+            conn_status = "connected" if cattle_id else "unassigned"
+            sensors = {
+                "gps": "Zone Gateway Triangulated" if "Ear" in device_type else "Simulated 3D Fix",
+                "accelerometer": "Active (Simulated)",
+                "tamper": "N/A" if "Ear" in device_type or "Bolus" in device_type else "Closed / Intact",
+                "solar": "Internal Cell (3-yr)" if "Ear" in device_type or "Bolus" in device_type else "Charging (Demo)",
+            }
+            hist = [
+                {
+                    "ts": now_iso,
+                    "event": f"Connected via {conn_method.replace('_', ' ')} (Demo simulated pairing — no live hardware verified)",
+                    "level": "ok",
+                }
+            ]
+            existing = conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone()
+            if existing:
+                old_hist = _json_loads(existing["connection_history_json"], [])
+                hist = hist + old_hist[:14]
+                conn.execute(
+                    """
+                    UPDATE collars
+                    SET farm_id = ?, cattle_id = ?, ear_tag = ?, animal_name = ?, online = 1,
+                        device_type = ?, model = ?, provider = ?, network_type = ?,
+                        connection_method = ?, connection_status = ?, reporting_interval_min = ?,
+                        last_heartbeat = ?, last_location_at = ?, last_sync_at = ?,
+                        sensor_status_json = ?, connection_history_json = ?, is_simulated = 1,
+                        version = version + 1, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        fid, cattle_id, ear_tag, animal_name, device_type, model, provider, net_type,
+                        conn_method, conn_status, interval_min, now_iso, now_iso, now_iso,
+                        json.dumps(sensors), json.dumps(hist), now_iso, device_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO collars (
+                        id, farm_id, cattle_id, ear_tag, animal_name, online, battery_pct, solar_status,
+                        solar_mw, signal_rssi, signal_quality, network_type, firmware_version,
+                        latest_firmware, firmware_status, last_heartbeat,
+                        device_type, model, provider, connection_method, connection_status,
+                        reporting_interval_min, last_location_at, last_sync_at,
+                        sensor_status_json, connection_history_json, is_simulated, version, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, 1, 94, ?, ?, -78, 'Strong', ?, 'v3.4.2', 'v3.4.2', 'up_to_date', ?,
+                              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
+                    """,
+                    (
+                        device_id, fid, cattle_id, ear_tag, animal_name,
+                        sensors["solar"], 0 if "Cell" in sensors["solar"] else 270,
+                        net_type, now_iso, device_type, model, provider, conn_method,
+                        conn_status, interval_min, now_iso, now_iso, json.dumps(sensors), json.dumps(hist), now_iso,
+                    ),
+                )
+
+            if cattle_id and device_type == "GPS Collar":
+                conn.execute("UPDATE cattle SET collar_id = ?, version = version + 1, updated_at = ? WHERE id = ?", (device_id, now_iso, cattle_id))
+
+            assign_id = f"ca-{uuid.uuid4().hex[:8]}"
+            assign_action = "assigned" if cattle_id else "paired"
+            to_lbl = f"{ear_tag} {animal_name}".strip() if cattle_id else "Unassigned"
+            conn.execute(
+                """
+                INSERT INTO collar_assignments (
+                    id, farm_id, collar_id, action, from_cattle_id, from_label, to_cattle_id, to_label,
+                    changed_by, changed_role, notes, created_at
+                ) VALUES (?, ?, ?, ?, NULL, 'New / Available', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    assign_id, fid, device_id, assign_action, cattle_id, to_lbl,
+                    user["name"], user["role"],
+                    str(body.get("notes") or f"Paired via {conn_method.replace('_', ' ')} (Demo simulated)."),
+                    now_iso,
+                ),
+            )
+            _log_audit(conn, fid, user, "Connected Device (Demo)", "collar", device_id, f"{device_type} via {conn_method} -> {to_lbl}")
+            conn.commit()
+            ser_dev = _serialize_collar(conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone())
+            ser_asg = _serialize_assignment(conn.execute("SELECT * FROM collar_assignments WHERE id = ?", (assign_id,)).fetchone())
+            supabase_store.upsert_collar(ser_dev)
+            supabase_store.insert_collar_assignment(ser_asg)
+            return json_resp(201, {"device": ser_dev, "assignment": ser_asg})
+
+        if method == "POST" and re.match(r"^/api/devices/[^/]+/assign$", path):
+            _require_perm(user, "manage_devices", "Only Owners and Veterinarians can assign, move, or unassign collars.")
+            device_id = path.split("/")[3]
+            dev = conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone()
+            if not dev:
+                raise ApiError(404, "Device not found.")
+            fid = dev["farm_id"]
+            target_cattle_id = body.get("cattleId") or None
+            notes = str(body.get("notes") or "").strip()
+            now_iso = auth.iso_now()
+
+            old_cid = dev["cattle_id"]
+            old_label = f"{dev['ear_tag']} {dev['animal_name']}".strip() if old_cid else "Unassigned"
+            new_ear, new_name, new_label = "", "", "Unassigned"
+
+            if target_cattle_id:
+                target_cow = conn.execute("SELECT * FROM cattle WHERE id = ? AND farm_id = ?", (target_cattle_id, fid)).fetchone()
+                if not target_cow:
+                    raise ApiError(404, "Target animal not found.")
+                new_ear, new_name = target_cow["ear_tag"], target_cow["name"]
+                new_label = f"{new_ear} {new_name}"
+                # If moving a primary GPS collar to a cow that already has another GPS collar, unassign the old GPS collar cleanly
+                if dev["device_type"] == "GPS Collar":
+                    prev_collars = conn.execute(
+                        "SELECT * FROM collars WHERE farm_id = ? AND cattle_id = ? AND id != ? AND device_type = 'GPS Collar'",
+                        (fid, target_cattle_id, device_id),
+                    ).fetchall()
+                    for pc in prev_collars:
+                        pc_hist = [{"ts": now_iso, "event": f"Unassigned from {new_label} (replaced by {device_id})", "level": "info"}] + _json_loads(pc["connection_history_json"], [])[:14]
+                        conn.execute(
+                            """
+                            UPDATE collars SET cattle_id = NULL, ear_tag = '', animal_name = '',
+                            connection_status = 'unassigned', connection_history_json = ?,
+                            version = version + 1, updated_at = ? WHERE id = ?
+                            """,
+                            (json.dumps(pc_hist), now_iso, pc["id"]),
+                        )
+                        swap_asg_id = f"ca-{uuid.uuid4().hex[:8]}"
+                        conn.execute(
+                            """
+                            INSERT INTO collar_assignments (
+                                id, farm_id, collar_id, action, from_cattle_id, from_label, to_cattle_id, to_label,
+                                changed_by, changed_role, notes, created_at
+                            ) VALUES (?, ?, ?, 'unassigned', ?, ?, NULL, 'Unassigned', ?, ?, ?, ?)
+                            """,
+                            (swap_asg_id, fid, pc["id"], target_cattle_id, new_label, user["name"], user["role"], f"Replaced by collar {device_id}.", now_iso),
+                        )
+                        supabase_store.upsert_collar(_serialize_collar(conn.execute("SELECT * FROM collars WHERE id = ?", (pc["id"],)).fetchone()))
+                        supabase_store.insert_collar_assignment(_serialize_assignment(conn.execute("SELECT * FROM collar_assignments WHERE id = ?", (swap_asg_id,)).fetchone()))
+
+            # Clear old animal's collar_id if primary GPS collar removed
+            if old_cid and old_cid != target_cattle_id and dev["device_type"] == "GPS Collar":
+                conn.execute("UPDATE cattle SET collar_id = 'UNASSIGNED', version = version + 1, updated_at = ? WHERE id = ? AND collar_id = ?", (now_iso, old_cid, device_id))
+                old_cow = conn.execute("SELECT * FROM cattle WHERE id = ?", (old_cid,)).fetchone()
+                if old_cow:
+                    supabase_store.upsert_cattle(_serialize_cattle(old_cow))
+
+            # Set target animal's collar_id if primary GPS collar assigned
+            if target_cattle_id and dev["device_type"] == "GPS Collar":
+                conn.execute("UPDATE cattle SET collar_id = ?, version = version + 1, updated_at = ? WHERE id = ?", (device_id, now_iso, target_cattle_id))
+                upd_cow = conn.execute("SELECT * FROM cattle WHERE id = ?", (target_cattle_id,)).fetchone()
+                if upd_cow:
+                    supabase_store.upsert_cattle(_serialize_cattle(upd_cow))
+
+            if target_cattle_id and old_cid:
+                action = "moved"
+            elif target_cattle_id:
+                action = "assigned"
+            else:
+                action = "unassigned"
+
+            # Recompute appropriate connection_status
+            if not dev["online"] and dev["connection_status"] != "available":
+                new_status = "offline"
+            elif not target_cattle_id:
+                new_status = "unassigned"
+            elif dev["battery_pct"] <= 20:
+                new_status = "low_battery"
+            else:
+                new_status = "connected"
+
+            hist_evt = f"Collar {action}: {old_label} -> {new_label}"
+            new_hist = [{"ts": now_iso, "event": hist_evt, "level": "info"}] + _json_loads(dev["connection_history_json"], [])[:14]
+
+            conn.execute(
+                """
+                UPDATE collars
+                SET cattle_id = ?, ear_tag = ?, animal_name = ?, online = CASE WHEN connection_status = 'available' THEN 1 ELSE online END,
+                    connection_status = ?, last_sync_at = ?, connection_history_json = ?,
+                    version = version + 1, updated_at = ?
+                WHERE id = ?
+                """,
+                (target_cattle_id, new_ear, new_name, new_status, now_iso, json.dumps(new_hist), now_iso, device_id),
+            )
+            asg_id = f"ca-{uuid.uuid4().hex[:8]}"
+            conn.execute(
+                """
+                INSERT INTO collar_assignments (
+                    id, farm_id, collar_id, action, from_cattle_id, from_label, to_cattle_id, to_label,
+                    changed_by, changed_role, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (asg_id, fid, device_id, action, old_cid, old_label, target_cattle_id, new_label, user["name"], user["role"], notes, now_iso),
+            )
+            _log_audit(conn, fid, user, f"Device {action.title()}", "collar", device_id, f"{old_label} -> {new_label}")
+            conn.commit()
+            ser_dev = _serialize_collar(conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone())
+            ser_asg = _serialize_assignment(conn.execute("SELECT * FROM collar_assignments WHERE id = ?", (asg_id,)).fetchone())
+            supabase_store.upsert_collar(ser_dev)
+            supabase_store.insert_collar_assignment(ser_asg)
+            return json_resp(200, {"device": ser_dev, "assignment": ser_asg})
+
+        if method == "PATCH" and re.match(r"^/api/devices/[^/]+$", path):
+            _require_perm(user, "manage_devices", "Only Owners and Veterinarians can update device settings or run diagnostic pings.")
+            device_id = path.split("/")[3]
+            dev = conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone()
+            if not dev:
+                raise ApiError(404, "Device not found.")
+            now_iso = auth.iso_now()
+            interval = int(body.get("reportingIntervalMin", dev["reporting_interval_min"]))
+            if interval not in (5, 10, 15, 30, 60):
+                raise ApiError(400, "Reporting interval must be 5, 10, 15, 30, or 60 minutes.")
+
+            hist = _json_loads(dev["connection_history_json"], [])
+            sensors = _json_loads(dev["sensor_status_json"], {})
+            online = dev["online"]
+            conn_status = dev["connection_status"]
+            last_hb = dev["last_heartbeat"]
+            last_loc = dev["last_location_at"] or dev["last_heartbeat"]
+
+            if body.get("ping"):
+                if not online:
+                    hist = [{"ts": now_iso, "event": "Diagnostic ping timed out — device unreachable (Simulated)", "level": "warning"}] + hist[:14]
+                else:
+                    last_hb = now_iso
+                    last_loc = now_iso
+                    hist = [{"ts": now_iso, "event": "Diagnostic ping acknowledged — sensors nominal (Simulated)", "level": "ok"}] + hist[:14]
+            elif body.get("clearAttention") and conn_status == "needs_attention":
+                conn_status = "connected" if dev["cattle_id"] else "unassigned"
+                sensors["tamper"] = "Closed / Intact (Checked)"
+                hist = [{"ts": now_iso, "event": f"Attention flag cleared after physical check by {user['name']}", "level": "ok"}] + hist[:14]
+            elif interval != dev["reporting_interval_min"]:
+                hist = [{"ts": now_iso, "event": f"Location reporting interval set to every {interval} min (Simulated)", "level": "info"}] + hist[:14]
+
+            conn.execute(
+                """
+                UPDATE collars
+                SET reporting_interval_min = ?, connection_status = ?, last_heartbeat = ?,
+                    last_location_at = ?, last_sync_at = ?, sensor_status_json = ?,
+                    connection_history_json = ?, version = version + 1, updated_at = ?
+                WHERE id = ?
+                """,
+                (interval, conn_status, last_hb, last_loc, now_iso, json.dumps(sensors), json.dumps(hist), now_iso, device_id),
+            )
+            _log_audit(conn, dev["farm_id"], user, "Updated Device Settings", "collar", device_id, f"Interval: {interval}m, Status: {conn_status}")
+            conn.commit()
+            ser_dev = _serialize_collar(conn.execute("SELECT * FROM collars WHERE id = ?", (device_id,)).fetchone())
+            supabase_store.upsert_collar(ser_dev)
+            return json_resp(200, {"device": ser_dev})
 
         # ---- COLLAR FIRMWARE STAGED WORKFLOW ----
         if method == "POST" and path == "/api/collars/firmware":

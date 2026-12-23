@@ -14,6 +14,7 @@ import {
   createRecord,
 } from "../state/store.js";
 import { openAssignFollowupModal } from "../components/animalDrawer.js";
+import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { openModal } from "../components/modal.js";
 import { showToast } from "../components/toast.js";
 import { daysUntil, escapeHtml, formatDate, formatRelativeTime } from "../utils/format.js";
@@ -149,6 +150,7 @@ export function renderReproView() {
                 ${calvingWatch
                   .map((cow) => {
                     const alertObj = reproAlerts.find((a) => a.cattleId === cow.id && a.alertType === "calving");
+                    const collar = state.collars.find((cl) => cl.cattleId === cow.id || cl.id === cow.collarId);
                     return `
                       <article class="alert-card sev-critical">
                         <div class="alert-top">
@@ -160,6 +162,7 @@ export function renderReproView() {
                         </div>
                         <h3>${escapeHtml(cow.earTag)} ${escapeHtml(cow.name)} · ${escapeHtml(cow.zoneName)}</h3>
                         <p style="font-size:0.9rem;color:var(--ink-secondary);">${escapeHtml(cow.repro.calvingSignal || "Isolated from herd with frequent lying-standing transitions.")}</p>
+                        ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
                           <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="calving">Log Calving</button>
                           <button type="button" class="btn btn-soft btn-sm" data-rp-locate="${escapeHtml(cow.id)}">Locate on Map</button>
@@ -194,6 +197,7 @@ export function renderReproView() {
                 ${estrusWatch
                   .map((cow) => {
                     const alertObj = reproAlerts.find((a) => a.cattleId === cow.id && a.alertType === "estrus");
+                    const collar = state.collars.find((cl) => cl.cattleId === cow.id || cl.id === cow.collarId);
                     return `
                       <article class="alert-card sev-warning">
                         <div class="alert-top">
@@ -205,6 +209,7 @@ export function renderReproView() {
                         </div>
                         <h3>${escapeHtml(cow.earTag)} ${escapeHtml(cow.name)} (${escapeHtml(cow.breed)} · ${escapeHtml(cow.groupName)})</h3>
                         <p style="font-size:0.88rem;color:var(--ink-secondary);">${escapeHtml(cow.repro.estrusSignal || "Sustained elevated steps and restlessness vs baseline.")}</p>
+                        ${renderDeviceFreshnessStrip(collar, { compact: true })}
                         <div class="alert-actions">
                           <button type="button" class="btn btn-primary btn-sm" data-rp-record="${escapeHtml(cow.id)}" data-rp-rectype="breeding">Record Breeding / AI</button>
                           <button type="button" class="btn btn-secondary btn-sm" data-rp-followup="${escapeHtml(cow.id)}">Assign AI Follow-up</button>

@@ -11,11 +11,13 @@ import {
   can,
   isOffline,
   locateAnimalOnMap,
+  openDeviceDetail,
   updateAnimal,
   createRecord,
   loadBootstrap,
   notify,
 } from "../state/store.js";
+import { renderDeviceFreshnessStrip } from "../components/deviceBadge.js";
 import { apiRequest } from "../services/apiClient.js";
 import { renderAnimalAvatar } from "../utils/cowArt.js";
 import { openFindCowModal } from "../components/findCowModal.js";
@@ -336,8 +338,9 @@ function renderAnimalProfile(cow) {
             <div style="font-size:0.95rem;font-weight:750;">${escapeHtml(cow.zoneName)}</div>
           </div>
           <div class="card-subtle">
-            <div class="kpi-label">Collar Battery</div>
-            <div class="tabular" style="font-size:1.2rem;font-weight:800;">${collar ? `${collar.batteryPct}%` : "—"}</div>
+            <div class="kpi-label">Collar &amp; Freshness</div>
+            <div style="margin-top:4px;">${renderDeviceFreshnessStrip(collar, { compact: true })}</div>
+            ${collar ? `<button type="button" class="btn btn-sm" style="margin-top:6px;min-height:30px;padding:2px 8px;background:var(--bg-surface);border-color:var(--border-strong);font-size:0.78rem;" id="prof-open-device">Inspect ${escapeHtml(collar.id)} →</button>` : ""}
           </div>
         </div>
 
@@ -564,6 +567,10 @@ export function mountHerdView(root) {
     });
     root.querySelector("#prof-locate")?.addEventListener("click", () => locateAnimalOnMap(cow.id));
     root.querySelector("#prof-find")?.addEventListener("click", () => openFindCowModal(cow));
+    root.querySelector("#prof-open-device")?.addEventListener("click", () => {
+      const col = state.collars.find((c) => c.cattleId === cow.id);
+      if (col) openDeviceDetail(col.id);
+    });
     root.querySelector("#prof-followup")?.addEventListener("click", () => openAssignFollowupModal(cow));
     root.querySelector("#prof-add-rec")?.addEventListener("click", () => openAddRecordModal(cow));
 
