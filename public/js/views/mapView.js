@@ -5,7 +5,8 @@
 import { state, notify } from "../state/store.js";
 import { LiveMapController } from "../components/liveMap.js";
 import { renderAnimalDrawerHtml, bindAnimalDrawerEvents } from "../components/animalDrawer.js";
-import { computeTrailDistanceMeters, getLayerMeta } from "../services/mapService.js";
+import { openNavigateAnimalModal } from "../components/navigateAnimalModal.js";
+import { computeTrailDistanceMeters, getLayerMeta, getMapProviderDisplay } from "../services/mapService.js";
 import { getEffectiveUnits, t } from "../i18n/index.js";
 import { escapeHtml, formatDateTime, formatDistance, formatRelativeTime, groupLabel } from "../utils/format.js";
 
@@ -52,6 +53,7 @@ export function renderMapView() {
   const units = getEffectiveUnits(state.activeFarm);
   const trailDist = computeTrailDistanceMeters(trail);
   const layerMeta = getLayerMeta(state.mapLayer);
+  const providerMeta = getMapProviderDisplay();
 
   if (trail.length > 0 && (playbackIndex < 0 || playbackIndex >= trail.length)) {
     playbackIndex = trail.length - 1;
@@ -107,25 +109,28 @@ export function renderMapView() {
           </span>
         </div>
 
-        <div class="map-canvas-host">
-          <canvas id="hg-live-map-canvas" class="map-canvas" aria-label="Live pasture map canvas"></canvas>
+        <div id="map-location-banner" class="hg-map-inline-banner" style="display:none;" role="status" aria-live="polite"></div>
 
-          <div class="map-float-tr">
+        <div class="map-canvas-host">
+          <div id="hg-live-map-canvas" class="map-surface" role="region" aria-label="Interactive Earth cattle location map"></div>
+
+          <div class="map-float-tr" role="group" aria-label="Map navigation controls">
             <button type="button" class="map-zoom-btn" id="map-zoom-in" aria-label="Zoom in">+</button>
             <button type="button" class="map-zoom-btn" id="map-zoom-out" aria-label="Zoom out">−</button>
             <button type="button" class="map-zoom-btn" id="map-fit" title="Fit herd in view" aria-label="Fit entire herd">⌖</button>
+            <button type="button" class="map-zoom-btn" id="map-my-location" title="Show my current device location" aria-label="Center map on my device location">📍</button>
           </div>
 
           <div class="map-float-bl">
-            <div style="font-weight:750;color:var(--forest-950);display:flex;justify-content:space-between;gap:10px;">
+            <div style="font-weight:750;color:var(--forest-950);display:flex;justify-content:space-between;gap:10px;align-items:center;">
               <span>${escapeHtml(t("map.legend"))}</span>
               <span class="badge badge-demo" style="padding:1px 6px;font-size:0.7rem;">${escapeHtml(t("demo.badge"))} GPS</span>
             </div>
             <div class="legend-row">
-              <span class="legend-item"><span class="legend-dot" style="background:#1E6B45;"></span>Healthy</span>
-              <span class="legend-item"><span class="legend-dot" style="background:#C27803;"></span>Attention</span>
-              <span class="legend-item"><span class="legend-dot" style="background:#B42318;"></span>Alert</span>
-              <span class="legend-item"><span class="legend-dot" style="background:#64748B;"></span>Offline</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#1E6B45;"></span>${escapeHtml(t("status.healthy"))}</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#C27803;"></span>${escapeHtml(t("status.attention"))}</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#B42318;"></span>${escapeHtml(t("status.alert"))}</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#64748B;"></span>${escapeHtml(t("status.offline"))}</span>
             </div>
             ${
               state.mapHeatmap
@@ -138,7 +143,7 @@ export function renderMapView() {
                 : ""
             }
             <div id="map-tile-note" style="margin-top:5px;font-size:0.74rem;color:var(--ink-muted);">
-              ${escapeHtml(layerMeta.attribution)}
+              ${escapeHtml(providerMeta.name)} · ${escapeHtml(layerMeta.attribution)}
             </div>
           </div>
         </div>
@@ -181,29 +186,54 @@ export function mountMapView(root) {
   mapCtrl = new LiveMapController(canvas, {
     farm: state.activeFarm,
     cattle: list,
+    collars: state.collars,
+    alerts: state.alerts,
     zones: state.zones,
     selectedAnimalId: state.selectedAnimalId,
     layer: state.mapLayer,
     heatmapEnabled: state.mapHeatmap,
     trailPoints: trail,
     playbackIndex,
+    demoMode: state.demoMode,
     onSelectAnimal(cow) {
       state.selectedAnimalId = cow.id;
       playbackIndex = -1;
       notify();
     },
-    onTileStatus(hasLiveTiles) {
+    onNavigateAnimal(cow, alertObj) {
+      openNavigateAnimalModal(cow, alertObj);
+    },
+    onProviderStatus(info) {
       const note = root.querySelector("#map-tile-note");
-      if (note) {
-        note.textContent = hasLiveTiles
-          ? `${getLayerMeta(state.mapLayer).label} tiles active · Simulated collar overlay`
-          : `${getLayerMeta(state.mapLayer).label} offline agricultural basemap active`;
+      if (!note) return;
+      if (info.state === "ready") {
+        note.textContent = `${info.name} (${getLayerMeta(state.mapLayer).label}) · Simulated collar markers (HerdGuard updates positions; Google Maps provides map & directions)`;
+      } else {
+        note.textContent = `Live Earth map unavailable: ${info.message || "Check connection"}`;
       }
+    },
+    onLocationStatus(res) {
+      const banner = root.querySelector("#map-location-banner");
+      if (!banner) return;
+      banner.style.display = "flex";
+      if (res.status === "checking") {
+        banner.className = "hg-map-inline-banner is-info";
+        banner.innerHTML = `<span>Checking your device GPS permission…</span>`;
+      } else if (res.status === "granted") {
+        banner.className = "hg-map-inline-banner is-ok";
+        banner.innerHTML = `<span><strong>Your Device Location Shown</strong> (${res.lat.toFixed(5)}, ${res.lng.toFixed(5)} · ±${res.accuracyM} m)</span><button type="button" class="btn btn-sm btn-secondary" style="min-height:30px;padding:2px 8px;" data-close-loc-banner>✕</button>`;
+      } else {
+        banner.className = "hg-map-inline-banner is-warn";
+        banner.innerHTML = `<span><strong>Device Location Unavailable:</strong> ${escapeHtml(res.message)}</span><button type="button" class="btn btn-sm btn-secondary" style="min-height:30px;padding:2px 8px;" data-close-loc-banner>✕</button>`;
+      }
+      banner.querySelector("[data-close-loc-banner]")?.addEventListener("click", () => {
+        banner.style.display = "none";
+      });
     },
   });
 
   if (selected) {
-    mapCtrl.centerOn(selected.lat, selected.lng, 15.6);
+    mapCtrl.centerOn(selected.lat, selected.lng, 16);
   }
 
   // Toolbar bindings
@@ -226,7 +256,10 @@ export function mountMapView(root) {
   root.querySelectorAll("[data-map-layer]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.mapLayer = btn.dataset.mapLayer;
-      notify();
+      root.querySelectorAll("[data-map-layer]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.mapLayer === state.mapLayer)
+      );
+      mapCtrl.setLayer(state.mapLayer);
     });
   });
   root.querySelector("#map-heatmap-btn").addEventListener("click", () => {
@@ -237,9 +270,10 @@ export function mountMapView(root) {
     state.telemetryLive = !state.telemetryLive;
     notify();
   });
-  root.querySelector("#map-zoom-in").addEventListener("click", () => mapCtrl.zoomBy(0.6));
-  root.querySelector("#map-zoom-out").addEventListener("click", () => mapCtrl.zoomBy(-0.6));
+  root.querySelector("#map-zoom-in").addEventListener("click", () => mapCtrl.zoomBy(1));
+  root.querySelector("#map-zoom-out").addEventListener("click", () => mapCtrl.zoomBy(-1));
   root.querySelector("#map-fit").addEventListener("click", () => mapCtrl.fitHerd());
+  root.querySelector("#map-my-location")?.addEventListener("click", () => mapCtrl.locateUser());
 
   // Drawer bindings
   const drawerMount = root.querySelector("#map-drawer-mount");
@@ -297,9 +331,9 @@ export function mountMapView(root) {
   // Smooth telemetry update without re-rendering full DOM
   const onTick = () => {
     if (!mapCtrl) return;
-    mapCtrl.setData({ cattle: filteredCattle() });
+    mapCtrl.setData({ cattle: filteredCattle(), collars: state.collars, alerts: state.alerts });
     const lbl = root.querySelector("#map-updated-label");
-    if (lbl) lbl.innerHTML = `Showing <strong>${filteredCattle().length}</strong> · Updated ${formatRelativeTime(state.lastTelemetryTick)}`;
+    if (lbl) lbl.textContent = t("map.showing", { count: filteredCattle().length, time: formatRelativeTime(state.lastTelemetryTick) });
   };
   window.addEventListener("hg:telemetry-tick", onTick);
   const origDestroy = mapCtrl.destroy.bind(mapCtrl);

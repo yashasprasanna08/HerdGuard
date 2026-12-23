@@ -561,24 +561,22 @@
   position: relative;
   flex: 1;
   min-height: 450px;
-  touch-action: none;
-  user-select: none;
   overflow: hidden;
+  background: #1A2B20;
 }
 
-.map-canvas {
+.map-surface,
+.hg-map-inner {
   width: 100%;
   height: 100%;
-  display: block;
-  cursor: grab;
+  min-height: 400px;
+  position: relative;
+  z-index: 1;
 }
 
-.map-canvas.drawing {
-  cursor: crosshair;
-}
-
-.map-canvas:active:not(.drawing) {
-  cursor: grabbing;
+.map-surface.drawing,
+.map-surface.drawing .leaflet-container {
+  cursor: crosshair !important;
 }
 
 .map-float-tr {
@@ -588,21 +586,140 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 10;
+  z-index: 800;
 }
 
 .map-float-bl {
   position: absolute;
   inset-inline-start: 12px;
   bottom: 12px;
-  z-index: 10;
+  z-index: 800;
   background: rgba(255, 253, 249, 0.96);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
   box-shadow: var(--shadow-md);
   font-size: 0.8rem;
-  max-width: 300px;
+  max-width: 310px;
+}
+
+/* Real Earth Map Markers, Popups, Inline Status & Honest Unavailable Overlay */
+.hg-leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.hg-map-pin {
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px 4px 6px;
+  min-height: 32px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.96);
+  border: 2.5px solid var(--pin-color, #1E6B45);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  color: #142219;
+  font-weight: 800;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hg-map-pin:hover,
+.hg-map-pin.is-selected {
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 0 0 4px rgba(27, 57, 41, 0.38), 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
+.hg-map-pin.is-urgent {
+  box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.35), 0 3px 10px rgba(0, 0, 0, 0.38);
+}
+
+.hg-map-pin-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--pin-color, #1E6B45);
+  flex-shrink: 0;
+}
+
+.hg-map-pin-flag {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #B42318;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 900;
+  display: inline-grid;
+  place-items: center;
+}
+
+.hg-zone-tooltip {
+  background: rgba(255, 253, 249, 0.9) !important;
+  border: 1px solid #C2B8A3 !important;
+  color: #142219 !important;
+  font-weight: 700 !important;
+  font-size: 0.74rem !important;
+  padding: 2px 7px !important;
+  border-radius: 6px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15) !important;
+}
+
+.hg-map-popup {
+  min-width: 225px;
+  font-family: var(--font-sans);
+}
+
+.hg-map-status-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  gap: 8px;
+}
+
+.hg-map-unavailable-card {
+  max-width: 460px;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--crit-border);
+  border-radius: var(--radius-md);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-md);
+}
+
+.hg-map-inline-banner {
+  padding: 9px 14px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1.5px solid var(--border-subtle);
+}
+
+.hg-map-inline-banner.is-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.hg-map-inline-banner.is-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.hg-map-inline-banner.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 .map-zoom-btn {

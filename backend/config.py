@@ -82,6 +82,20 @@ SUPABASE_SYNC_ENABLED = (
     and os.environ.get("HERDGUARD_DISABLE_SUPABASE_SYNC", "").lower() not in ("1", "true", "yes")
 )
 
+# Optional Google Maps JavaScript API key (browser-restricted by HTTP referrer; kept in env config)
+GOOGLE_MAPS_API_KEY = (
+    os.environ.get("GOOGLE_MAPS_API_KEY")
+    or os.environ.get("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY")
+    or os.environ.get("HERDGUARD_GOOGLE_MAPS_API_KEY")
+    or ""
+).strip()
+GOOGLE_MAPS_MAP_ID = (
+    os.environ.get("GOOGLE_MAPS_MAP_ID")
+    or os.environ.get("NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID")
+    or ""
+).strip()
+MAP_PROVIDER = "google" if GOOGLE_MAPS_API_KEY else "leaflet_earth"
+
 SESSION_COOKIE_NAME = "hg_session"
 SESSION_TTL_HOURS = 24 * 7
 RESET_CODE_TTL_MINUTES = 15

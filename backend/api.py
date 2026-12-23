@@ -550,6 +550,8 @@ def handle_api_request(
             return json_resp(200, {
                 "ok": True,
                 "demoMode": config.DEMO_MODE,
+                "mapProvider": config.MAP_PROVIDER,
+                "googleMapsConfigured": bool(config.GOOGLE_MAPS_API_KEY),
                 "supabaseConfigured": bool(config.SUPABASE_URL and config.SUPABASE_PUBLISHABLE_KEY),
                 "supabaseServerSync": supabase_store.is_enabled(),
                 "serverTime": auth.iso_now(),
@@ -562,6 +564,11 @@ def handle_api_request(
                 "user": user,
                 "demoMode": config.DEMO_MODE,
                 "demoAccounts": _demo_accounts_meta(conn),
+                "maps": {
+                    "provider": config.MAP_PROVIDER,
+                    "googleApiKey": config.GOOGLE_MAPS_API_KEY,
+                    "googleMapId": config.GOOGLE_MAPS_MAP_ID,
+                },
                 "supabase": {
                     "url": config.SUPABASE_URL,
                     "publishableKey": config.SUPABASE_PUBLISHABLE_KEY,

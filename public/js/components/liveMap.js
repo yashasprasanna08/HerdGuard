@@ -1,15 +1,28 @@
-/** Interactive Canvas GeoMap supporting Satellite/Terrain/Street layers (online tiles +
- * procedural offline agricultural fallback), cattle pins, trails with playback,
- * grazing heatmaps, and interactive polygon zone drawing.
+/** Real Interactive Earth Map Controller for HerdGuard.
+ *
+ * Renders genuine Earth geography (satellite imagery, terrain contours, real roads):
+ *   1. Google Maps JavaScript SDK when GOOGLE_MAPS_API_KEY is configured in server env
+ *   2. Leaflet Real Earth Map (Esri World Imagery + Road Labels, OpenTopoMap Terrain, OpenStreetMap Roads)
+ *
+ * Strictly honest: NEVER substitutes a decorative or mock illustrated map when offline
+ * or when live map imagery cannot be loaded. Instead displays a clear connection message
+ * with retry and external Google Maps navigation fallback.
  */
 
 import {
-  latLngToWorldPx,
-  worldPxToLatLng,
-  requestTileImage,
+  EARTH_LAYERS,
   buildGrazingHeatmapPoints,
+  getLayerMeta,
+  getMapProviderConfig,
+  getMapProviderDisplay,
+  loadGoogleMapsSdk,
+  loadLeafletSdk,
+  onGoogleMapsAuthFailure,
 } from "../services/mapService.js";
 import { isEffectivelyOffline } from "../services/apiClient.js";
+import { isValidCoordinates, requestFarmerLocation } from "../services/navigationService.js";
+import { getDataFreshnessInfo, getEffectiveDeviceState, renderDeviceStateBadge } from "./deviceBadge.js";
+import { escapeHtml, formatDateTime, formatRelativeTime, statusBadge } from "../utils/format.js";
 
 const STATUS_COLORS = {
   healthy: "#1E6B45",
@@ -19,11 +32,12 @@ const STATUS_COLORS = {
 };
 
 export class LiveMapController {
-  constructor(canvas, options = {}) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+  constructor(container, options = {}) {
+    this.container = container;
     this.farm = options.farm || { centerLat: 44.9182, centerLng: -123.1452 };
     this.cattle = options.cattle || [];
+    this.collars = options.collars || [];
+    this.alerts = options.alerts || [];
     this.zones = options.zones || [];
     this.selectedAnimalId = options.selectedAnimalId || null;
     this.layer = options.layer || "satellite";
@@ -32,596 +46,922 @@ export class LiveMapController {
     this.playbackIndex = options.playbackIndex ?? -1;
     this.drawingMode = Boolean(options.drawingMode);
     this.draftPolygon = options.draftPolygon || [];
+    this.demoMode = options.demoMode !== false;
+
     this.onSelectAnimal = options.onSelectAnimal || null;
+    this.onNavigateAnimal = options.onNavigateAnimal || null;
     this.onDraftChange = options.onDraftChange || null;
     this.onTileStatus = options.onTileStatus || null;
+    this.onProviderStatus = options.onProviderStatus || null;
+    this.onLocationStatus = options.onLocationStatus || null;
 
-    this.centerLat = this.farm.centerLat;
-    this.centerLng = this.farm.centerLng;
-    this.zoom = options.zoom || 15.2;
-    this.width = 640;
-    this.height = 480;
+    this.zoom = options.zoom || 15;
+    this.engine = null; // "google" | "leaflet_earth" | null
+    this.destroyed = false;
+    this.ready = false;
+    this.forceOpenEarth = false;
 
-    this._dragging = false;
-    this._dragMoved = false;
-    this._lastPtr = null;
-    this._hoverLatLng = null;
-    this._tilesLoadedAny = false;
-    this._raf = null;
+    // Leaflet state
+    this.lMap = null;
+    this.lBaseLayers = [];
+    this.lZonesGroup = null;
+    this.lHeatGroup = null;
+    this.lTrailGroup = null;
+    this.lDraftGroup = null;
+    this.lUserGroup = null;
+    this.lMarkers = new Map();
+    this._tileLoadedCount = 0;
+    this._tileErrorCount = 0;
+    this._tileCheckTimer = null;
 
-    this._bindEvents();
-    this.resize();
-    this.render();
+    // Google Maps state
+    this.gMap = null;
+    this.gInfoWindow = null;
+    this.gMarkers = new Map();
+    this.gZoneOverlays = [];
+    this.gHeatOverlays = [];
+    this.gTrailOverlays = [];
+    this.gDraftOverlays = [];
+    this.gUserOverlays = [];
+    this._unsubGoogleAuth = null;
+
+    // Farmer location & pending center
+    this.userLocation = null;
+    this._pendingCenter = null;
+
+    this._init();
   }
 
-  setData(patch) {
-    Object.assign(this, patch);
-    if (patch.drawingMode !== undefined) {
-      this.canvas.classList.toggle("drawing", this.drawingMode);
+  _emitProviderStatus(status) {
+    if (this.onProviderStatus) this.onProviderStatus(status);
+    if (this.onTileStatus) this.onTileStatus(status.state === "ready");
+  }
+
+  _clearContainer() {
+    this.container.innerHTML = "";
+  }
+
+  _renderLoadingOverlay(msg = "Loading live Earth map imagery…") {
+    this._clearContainer();
+    this.container.innerHTML = `
+      <div class="hg-map-status-screen" role="status" aria-live="polite">
+        <div class="boot-spinner" aria-hidden="true"></div>
+        <strong>${escapeHtml(msg)}</strong>
+        <p>Connecting to live geographic satellite, terrain, and road map provider.</p>
+      </div>
+    `;
+  }
+
+  _renderUnavailableState({ title, message, allowOpenEarthFallback = false }) {
+    this.ready = false;
+    this._emitProviderStatus({ state: "unavailable", engine: this.engine, message });
+    this._clearContainer();
+    this.container.innerHTML = `
+      <div class="hg-map-status-screen hg-map-unavailable" role="alert">
+        <div class="hg-map-unavailable-card">
+          <div style="display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;">
+            <span class="badge badge-critical">Live Map Provider Unavailable</span>
+            ${this.demoMode ? `<span class="badge badge-demo">Simulated Collar Coordinates</span>` : ""}
+          </div>
+          <h3>${escapeHtml(title)}</h3>
+          <p style="margin-top:6px;color:var(--ink-secondary);font-size:0.92rem;">${escapeHtml(message)}</p>
+          <p style="margin-top:8px;color:var(--ink-muted);font-size:0.84rem;">
+            HerdGuard will not substitute a fake illustrated map. You can retry the map connection or select any animal from the Herd / Alerts list to open external Google Maps directions directly.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px;">
+            <button type="button" class="btn btn-primary btn-sm" data-map-retry>Retry Live Map</button>
+            ${
+              allowOpenEarthFallback
+                ? `<button type="button" class="btn btn-soft btn-sm" data-map-open-earth>Switch to Open Earth Map (Esri / OSM)</button>`
+                : ""
+            }
+          </div>
+        </div>
+      </div>
+    `;
+    this.container.querySelector("[data-map-retry]")?.addEventListener("click", () => {
+      this._init();
+    });
+    this.container.querySelector("[data-map-open-earth]")?.addEventListener("click", () => {
+      this.forceOpenEarth = true;
+      this._init();
+    });
+  }
+
+  async _init() {
+    if (this.destroyed) return;
+    this._destroyEngineInstances();
+
+    if (isEffectivelyOffline()) {
+      this._renderUnavailableState({
+        title: "Offline — Live Earth Map Unavailable",
+        message:
+          "Your device is offline or Simulated Offline Mode is enabled, so real satellite, terrain, and road map imagery cannot be downloaded right now.",
+      });
+      return;
     }
-    this.scheduleRender();
+
+    const cfg = getMapProviderConfig();
+    const useGoogle = Boolean(cfg.googleApiKey) && !this.forceOpenEarth;
+
+    if (useGoogle) {
+      this._renderLoadingOverlay("Loading Google Maps Earth imagery…");
+      try {
+        await this._initGoogleMap(cfg);
+        return;
+      } catch (err) {
+        if (this.destroyed) return;
+        this._renderUnavailableState({
+          title: "Google Maps Could Not Connect",
+          message: err.message || "Google Maps JavaScript API could not be loaded.",
+          allowOpenEarthFallback: true,
+        });
+        return;
+      }
+    }
+
+    this._renderLoadingOverlay("Loading real Earth satellite & road imagery…");
+    try {
+      await this._initLeafletEarthMap();
+    } catch (err) {
+      if (this.destroyed) return;
+      this._renderUnavailableState({
+        title: "Live Earth Map Provider Unavailable",
+        message:
+          err.message ||
+          "Could not reach the live Earth map provider. Check your network connection or firewall rules.",
+      });
+    }
+  }
+
+  _collarFor(cow) {
+    if (!cow) return null;
+    return this.collars.find((c) => c.cattleId === cow.id || c.id === cow.collarId) || null;
+  }
+
+  _topAlertFor(cow) {
+    if (!cow) return null;
+    return this.alerts.find((a) => a.cattleId === cow.id && a.status === "active") || null;
+  }
+
+  _buildMarkerPopupHtml(cow) {
+    const collar = this._collarFor(cow);
+    const updatedTs = (collar && (collar.lastLocationAt || collar.lastHeartbeat)) || cow.lastSeen;
+    const freshness = getDataFreshnessInfo(updatedTs);
+    const isSim = this.demoMode || (collar ? collar.isSimulated !== false : true);
+    const coords = isValidCoordinates(cow.lat, cow.lng)
+      ? `${Number(cow.lat).toFixed(5)}, ${Number(cow.lng).toFixed(5)}`
+      : "Unavailable";
+
+    return `
+      <div class="hg-map-popup">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:0.96rem;color:#142219;">${escapeHtml(cow.earTag)} · ${escapeHtml(cow.name)}</strong>
+          ${statusBadge(cow.status)}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;">
+          ${collar ? renderDeviceStateBadge(collar) : `<span class="badge badge-neutral">No Collar</span>`}
+          <span class="badge ${freshness.badge}">${escapeHtml(freshness.label)}</span>
+          ${isSim ? `<span class="badge badge-demo">Simulated GPS</span>` : `<span class="badge badge-ok">Live GPS</span>`}
+        </div>
+        <div style="font-size:0.8rem;color:#394A40;display:grid;gap:2px;margin-bottom:8px;">
+          <div><strong>Area:</strong> ${escapeHtml(cow.zoneName || "Pasture")}</div>
+          <div><strong>Reported:</strong> ${escapeHtml(formatRelativeTime(updatedTs))} (${escapeHtml(formatDateTime(updatedTs))})</div>
+          <div style="font-family:monospace;font-size:0.76rem;">${escapeHtml(coords)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" style="min-height:34px;padding:4px 10px;font-size:0.8rem;flex:1;" data-popup-nav="${escapeHtml(cow.id)}">Navigate to Animal</button>
+          <button type="button" class="btn btn-soft btn-sm" style="min-height:34px;padding:4px 10px;font-size:0.8rem;" data-popup-select="${escapeHtml(cow.id)}">Details</button>
+        </div>
+        <div style="font-size:0.7rem;color:#56675D;margin-top:6px;">
+          HerdGuard refreshes collar positions; Google Maps provides directions to this destination.
+        </div>
+      </div>
+    `;
+  }
+
+  _bindPopupActions(el, cow) {
+    if (!el) return;
+    el.querySelector("[data-popup-nav]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this.onNavigateAnimal) this.onNavigateAnimal(cow, this._topAlertFor(cow));
+    });
+    el.querySelector("[data-popup-select]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.selectedAnimalId = cow.id;
+      if (this.onSelectAnimal) this.onSelectAnimal(cow);
+    });
+  }
+
+  // =========================================================================
+  // ENGINE A: GOOGLE MAPS JAVASCRIPT SDK (activated when GOOGLE_MAPS_API_KEY set)
+  // =========================================================================
+  async _initGoogleMap(cfg) {
+    const gmaps = await loadGoogleMapsSdk(cfg.googleApiKey);
+    if (this.destroyed) return;
+
+    this._unsubGoogleAuth = onGoogleMapsAuthFailure((msg) => {
+      if (this.destroyed) return;
+      this._destroyEngineInstances();
+      this._renderUnavailableState({
+        title: "Google Maps API Key or Restriction Error",
+        message: msg,
+        allowOpenEarthFallback: true,
+      });
+    });
+
+    this._clearContainer();
+    const mapDiv = document.createElement("div");
+    mapDiv.className = "hg-map-inner";
+    this.container.appendChild(mapDiv);
+
+    const initCenter = this._pendingCenter || {
+      lat: Number(this.farm.centerLat),
+      lng: Number(this.farm.centerLng),
+      zoom: Math.round(this.zoom),
+    };
+    const layerMeta = getLayerMeta(this.layer);
+    const mapOpts = {
+      center: { lat: Number(initCenter.lat), lng: Number(initCenter.lng) },
+      zoom: Math.round(initCenter.zoom || this.zoom),
+      mapTypeId: layerMeta.googleMapTypeId,
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: false,
+      zoomControl: false,
+      gestureHandling: "greedy",
+    };
+    if (cfg.googleMapId) mapOpts.mapId = cfg.googleMapId;
+
+    this.gMap = new gmaps.Map(mapDiv, mapOpts);
+    this.gInfoWindow = new gmaps.InfoWindow();
+    this.engine = "google";
+    this.ready = true;
+
+    this.gMap.addListener("click", (ev) => {
+      if (!this.drawingMode || !ev.latLng) return;
+      const lat = Number(ev.latLng.lat().toFixed(6));
+      const lng = Number(ev.latLng.lng().toFixed(6));
+      this.draftPolygon = [...this.draftPolygon, [lat, lng]];
+      this._renderDraft();
+      if (this.onDraftChange) this.onDraftChange(this.draftPolygon);
+    });
+
+    this._syncAllOverlays();
+    this._emitProviderStatus({
+      state: "ready",
+      engine: "google",
+      ...getMapProviderDisplay("google"),
+      layerAttribution: "Map imagery © Google Maps",
+    });
+  }
+
+  // =========================================================================
+  // ENGINE B: LEAFLET REAL EARTH MAP (Esri World Imagery, OpenTopoMap, OSM)
+  // =========================================================================
+  async _initLeafletEarthMap() {
+    const L = await loadLeafletSdk();
+    if (this.destroyed) return;
+
+    this._clearContainer();
+    const mapDiv = document.createElement("div");
+    mapDiv.className = "hg-map-inner";
+    this.container.appendChild(mapDiv);
+
+    const initCenter = this._pendingCenter || {
+      lat: Number(this.farm.centerLat),
+      lng: Number(this.farm.centerLng),
+      zoom: Math.round(this.zoom),
+    };
+    this.lMap = L.map(mapDiv, {
+      center: [Number(initCenter.lat), Number(initCenter.lng)],
+      zoom: Math.round(initCenter.zoom || this.zoom),
+      zoomControl: false,
+      attributionControl: true,
+      tap: true,
+      touchZoom: true,
+      scrollWheelZoom: true,
+      keyboard: true,
+    });
+
+    this.lZonesGroup = L.layerGroup().addTo(this.lMap);
+    this.lHeatGroup = L.layerGroup().addTo(this.lMap);
+    this.lTrailGroup = L.layerGroup().addTo(this.lMap);
+    this.lDraftGroup = L.layerGroup().addTo(this.lMap);
+    this.lUserGroup = L.layerGroup().addTo(this.lMap);
+
+    L.control.scale({ imperial: true, metric: true, position: "bottomright" }).addTo(this.lMap);
+
+    this.lMap.on("click", (ev) => {
+      if (!this.drawingMode || !ev.latlng) return;
+      const lat = Number(ev.latlng.lat.toFixed(6));
+      const lng = Number(ev.latlng.lng.toFixed(6));
+      this.draftPolygon = [...this.draftPolygon, [lat, lng]];
+      this._renderDraft();
+      if (this.onDraftChange) this.onDraftChange(this.draftPolygon);
+    });
+
+    this.engine = "leaflet_earth";
+    this.ready = true;
+    this._applyLeafletBaseLayer();
+    this._syncAllOverlays();
+
+    // Ensure proper Leaflet sizing after layout paint
+    setTimeout(() => {
+      if (this.lMap && !this.destroyed) this.lMap.invalidateSize();
+    }, 80);
+
+    this._emitProviderStatus({
+      state: "ready",
+      engine: "leaflet_earth",
+      ...getMapProviderDisplay("leaflet_earth"),
+      layerAttribution: getLayerMeta(this.layer).attribution,
+    });
+  }
+
+  _applyLeafletBaseLayer() {
+    if (!this.lMap || !window.L) return;
+    const L = window.L;
+    for (const lyr of this.lBaseLayers) {
+      this.lMap.removeLayer(lyr);
+    }
+    this.lBaseLayers = [];
+    this._tileLoadedCount = 0;
+    this._tileErrorCount = 0;
+    if (this._tileCheckTimer) clearTimeout(this._tileCheckTimer);
+
+    const meta = getLayerMeta(this.layer);
+    const primary = L.tileLayer(meta.tileUrl, {
+      maxZoom: meta.maxZoom,
+      maxNativeZoom: meta.maxNativeZoom,
+      attribution: meta.attribution,
+      crossOrigin: true,
+    });
+
+    primary.on("tileload", () => {
+      this._tileLoadedCount += 1;
+    });
+    primary.on("tileerror", () => {
+      this._tileErrorCount += 1;
+      if (this._tileErrorCount >= 5 && this._tileLoadedCount === 0 && !this.destroyed) {
+        this._destroyEngineInstances();
+        this._renderUnavailableState({
+          title: "Could Not Load Earth Map Imagery",
+          message: `The ${meta.label} tile provider could not be reached. Check your internet connection or try switching map layers.`,
+        });
+      }
+    });
+
+    primary.addTo(this.lMap);
+    this.lBaseLayers.push(primary);
+
+    // Hybrid real road & place labels over satellite imagery
+    for (const overlayUrl of meta.overlayUrls || []) {
+      const ov = L.tileLayer(overlayUrl, {
+        maxZoom: meta.maxZoom,
+        maxNativeZoom: meta.maxNativeZoom,
+        opacity: 0.85,
+        crossOrigin: true,
+      });
+      ov.addTo(this.lMap);
+      this.lBaseLayers.push(ov);
+    }
+  }
+
+  // =========================================================================
+  // PUBLIC API (kept compatible with mapView.js and fencingView.js)
+  // =========================================================================
+  setData(patch = {}) {
+    const layerChanged = patch.layer !== undefined && patch.layer !== this.layer;
+    Object.assign(this, patch);
+
+    if (patch.drawingMode !== undefined) {
+      this.container.classList.toggle("drawing", this.drawingMode);
+    }
+    if (!this.ready) return;
+
+    if (layerChanged) {
+      this.setLayer(this.layer);
+    }
+    this._syncAllOverlays();
+  }
+
+  setLayer(layer) {
+    this.layer = layer;
+    if (!this.ready) return;
+    const meta = getLayerMeta(layer);
+    if (this.engine === "google" && this.gMap) {
+      this.gMap.setMapTypeId(meta.googleMapTypeId);
+      this._emitProviderStatus({
+        state: "ready",
+        engine: "google",
+        ...getMapProviderDisplay("google"),
+        layerAttribution: "Map imagery © Google Maps",
+      });
+    } else if (this.engine === "leaflet_earth" && this.lMap) {
+      this._applyLeafletBaseLayer();
+      this._emitProviderStatus({
+        state: "ready",
+        engine: "leaflet_earth",
+        ...getMapProviderDisplay("leaflet_earth"),
+        layerAttribution: meta.attribution,
+      });
+    }
   }
 
   centerOn(lat, lng, zoom = null) {
-    this.centerLat = lat;
-    this.centerLng = lng;
-    if (zoom !== null) this.zoom = zoom;
-    this.scheduleRender();
+    if (!isValidCoordinates(lat, lng)) return;
+    if (!this.ready) {
+      this._pendingCenter = { lat: Number(lat), lng: Number(lng), zoom: zoom !== null ? zoom : this.zoom };
+      return;
+    }
+    if (this.engine === "google" && this.gMap) {
+      this.gMap.panTo({ lat: Number(lat), lng: Number(lng) });
+      if (zoom !== null) this.gMap.setZoom(Math.round(zoom));
+    } else if (this.engine === "leaflet_earth" && this.lMap) {
+      this.lMap.setView([Number(lat), Number(lng)], zoom !== null ? Math.round(zoom) : this.lMap.getZoom(), {
+        animate: true,
+      });
+    }
   }
 
   fitHerd() {
-    if (!this.cattle.length) {
-      this.centerOn(this.farm.centerLat, this.farm.centerLng, 15.2);
+    const valid = this.cattle.filter((c) => isValidCoordinates(c.lat, c.lng));
+    if (!valid.length) {
+      this.centerOn(this.farm.centerLat, this.farm.centerLng, 15);
       return;
     }
-    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-    for (const c of this.cattle) {
-      minLat = Math.min(minLat, c.lat);
-      maxLat = Math.max(maxLat, c.lat);
-      minLng = Math.min(minLng, c.lng);
-      maxLng = Math.max(maxLng, c.lng);
+    if (this.engine === "google" && this.gMap && window.google) {
+      const bounds = new window.google.maps.LatLngBounds();
+      valid.forEach((c) => bounds.extend({ lat: Number(c.lat), lng: Number(c.lng) }));
+      this.gMap.fitBounds(bounds, 56);
+    } else if (this.engine === "leaflet_earth" && this.lMap && window.L) {
+      const bounds = window.L.latLngBounds(valid.map((c) => [Number(c.lat), Number(c.lng)]));
+      this.lMap.fitBounds(bounds, { padding: [46, 46], maxZoom: 16 });
     }
-    this.centerLat = (minLat + maxLat) / 2;
-    this.centerLng = (minLng + maxLng) / 2;
-    this.zoom = 15.0;
-    this.scheduleRender();
   }
 
   zoomBy(delta) {
-    this.zoom = Math.max(12.5, Math.min(18.5, this.zoom + delta));
-    this.scheduleRender();
+    const step = delta > 0 ? 1 : -1;
+    if (this.engine === "google" && this.gMap) {
+      this.gMap.setZoom(Math.max(4, Math.min(20, (this.gMap.getZoom() || 15) + step)));
+    } else if (this.engine === "leaflet_earth" && this.lMap) {
+      this.lMap.setZoom(Math.max(3, Math.min(19, this.lMap.getZoom() + step)));
+    }
   }
 
-  resize() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    this.width = Math.max(260, Math.floor(rect.width));
-    this.height = Math.max(320, Math.floor(rect.height));
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.floor(this.width * dpr);
-    this.canvas.height = Math.floor(this.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.scheduleRender();
-  }
+  async locateUser() {
+    if (this.onLocationStatus) {
+      this.onLocationStatus({ status: "checking", message: "Requesting device GPS location…" });
+    }
+    const res = await requestFarmerLocation({ timeoutMs: 7000 });
+    if (this.destroyed) return res;
 
-  project(lat, lng) {
-    const centerWorld = latLngToWorldPx(this.centerLat, this.centerLng, this.zoom);
-    const ptWorld = latLngToWorldPx(lat, lng, this.zoom);
-    return {
-      x: this.width / 2 + (ptWorld.x - centerWorld.x),
-      y: this.height / 2 + (ptWorld.y - centerWorld.y),
-    };
-  }
-
-  unproject(px, py) {
-    const centerWorld = latLngToWorldPx(this.centerLat, this.centerLng, this.zoom);
-    return worldPxToLatLng(
-      centerWorld.x + (px - this.width / 2),
-      centerWorld.y + (py - this.height / 2),
-      this.zoom
-    );
-  }
-
-  scheduleRender() {
-    if (this._raf) return;
-    this._raf = requestAnimationFrame(() => {
-      this._raf = null;
-      this.render();
-    });
-  }
-
-  _drawProceduralBase() {
-    const ctx = this.ctx;
-    const w = this.width;
-    const h = this.height;
-
-    // Base fill by map style
-    if (this.layer === "satellite") {
-      ctx.fillStyle = "#2E4532";
-      ctx.fillRect(0, 0, w, h);
-    } else if (this.layer === "terrain") {
-      ctx.fillStyle = "#EAE6D7";
-      ctx.fillRect(0, 0, w, h);
+    if (res.status === "granted" && isValidCoordinates(res.lat, res.lng)) {
+      this.userLocation = res;
+      this._renderUserLocation();
+      this.centerOn(res.lat, res.lng, 16);
     } else {
-      ctx.fillStyle = "#F3EFE4";
-      ctx.fillRect(0, 0, w, h);
+      this.userLocation = null;
+      this._renderUserLocation();
     }
-
-    const clat = this.farm.centerLat;
-    const clng = this.farm.centerLng;
-
-    // Pasture parcels (procedural agricultural context)
-    const parcels = [
-      { dlat: 0.0044, dlng: -0.0066, w: 0.0064, h: 0.0045, sat: "#38563B", ter: "#DCE5CC", str: "#E5ECD9" },
-      { dlat: 0.0044, dlng: -0.0002, w: 0.0065, h: 0.0045, sat: "#41613F", ter: "#E4EAD2", str: "#EBF1E0" },
-      { dlat: -0.0001, dlng: -0.0066, w: 0.0068, h: 0.0043, sat: "#334F37", ter: "#D7E1C8", str: "#E3EAD6" },
-      { dlat: -0.0001, dlng: 0.0002, w: 0.0064, h: 0.0043, sat: "#486544", ter: "#E2E6CF", str: "#EAEFE1" },
-    ];
-    for (const p of parcels) {
-      const tl = this.project(clat + p.dlat, clng + p.dlng);
-      const br = this.project(clat + p.dlat - p.h, clng + p.dlng + p.w);
-      ctx.fillStyle = this.layer === "satellite" ? p.sat : this.layer === "terrain" ? p.ter : p.str;
-      ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-      ctx.strokeStyle = this.layer === "satellite" ? "rgba(255,255,255,0.12)" : "rgba(70,85,72,0.18)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-    }
-
-    // Terrain contour ellipses
-    if (this.layer === "terrain") {
-      ctx.strokeStyle = "rgba(130, 112, 82, 0.34)";
-      ctx.lineWidth = 1.2;
-      const hill = this.project(clat + 0.0022, clng - 0.0028);
-      for (let r = 45; r <= 230; r += 36) {
-        ctx.beginPath();
-        ctx.ellipse(hill.x, hill.y, r * 1.4, r * 0.85, -0.25, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // Timberline / tree clusters on NE corner
-    const trees = [
-      [0.0036, 0.0042], [0.0040, 0.0048], [0.0032, 0.0049],
-      [0.0044, 0.0036], [0.0029, 0.0055], [-0.0022, 0.0048],
-    ];
-    for (const [dl, dg] of trees) {
-      const pt = this.project(clat + dl, clng + dg);
-      ctx.fillStyle = this.layer === "satellite" ? "rgba(21, 44, 26, 0.72)" : "rgba(56, 102, 65, 0.24)";
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Winding creek along SE keep-out ravine
-    const creekPts = [
-      [clat - 0.0005, clng + 0.0068],
-      [clat - 0.0017, clng + 0.0051],
-      [clat - 0.0026, clng + 0.0043],
-      [clat - 0.0043, clng + 0.0036],
-    ].map(([la, ln]) => this.project(la, ln));
-    ctx.strokeStyle = this.layer === "satellite" ? "rgba(44, 114, 148, 0.78)" : "#5CA4C4";
-    ctx.lineWidth = 9;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    creekPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-
-    // Rural road (County Rd 14) on North/East boundary
-    const roadPts = [
-      [clat + 0.0055, clng - 0.008],
-      [clat + 0.0057, clng + 0.0074],
-      [clat - 0.005, clng + 0.0078],
-    ].map(([la, ln]) => this.project(la, ln));
-    ctx.strokeStyle = this.layer === "satellite" ? "rgba(186, 174, 152, 0.65)" : "#D8C9A8";
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    roadPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-    ctx.strokeStyle = this.layer === "satellite" ? "rgba(255,255,255,0.4)" : "#FFFFFF";
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([8, 8]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Barn / Milking Parlour marker
-    const barn = this.project(clat - 0.0007, clng - 0.0008);
-    ctx.fillStyle = "#7F3B27";
-    ctx.fillRect(barn.x - 11, barn.y - 7, 22, 14);
-    ctx.strokeStyle = "#FFFDF9";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(barn.x - 11, barn.y - 7, 22, 14);
-    ctx.fillStyle = this.layer === "satellite" ? "#F7F5EE" : "#2D3A30";
-    ctx.font = "600 11px system-ui, sans-serif";
-    ctx.fillText("Main Barn & Parlour", barn.x + 15, barn.y + 4);
-
-    // Subtle road label
-    const roadLabel = this.project(clat + 0.0059, clng + 0.0018);
-    ctx.fillStyle = this.layer === "satellite" ? "rgba(255,253,249,0.85)" : "#5C5344";
-    ctx.font = "600 11px system-ui, sans-serif";
-    ctx.fillText("County Rd 14", roadLabel.x, roadLabel.y - 5);
+    if (this.onLocationStatus) this.onLocationStatus(res);
+    return res;
   }
 
-  _drawOnlineTiles() {
-    if (isEffectivelyOffline()) {
-      this._tilesLoadedAny = false;
-      return;
-    }
-    const z = Math.round(this.zoom);
-    const tileZoomScale = Math.pow(2, this.zoom - z);
-    const tileScreenSize = 256 * tileZoomScale;
-    const centerWorld = latLngToWorldPx(this.centerLat, this.centerLng, z);
-    const halfW = this.width / 2 / tileZoomScale;
-    const halfH = this.height / 2 / tileZoomScale;
-
-    const minTx = Math.floor((centerWorld.x - halfW) / 256);
-    const maxTx = Math.floor((centerWorld.x + halfW) / 256);
-    const minTy = Math.floor((centerWorld.y - halfH) / 256);
-    const maxTy = Math.floor((centerWorld.y + halfH) / 256);
-
-    let drewAny = false;
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        const img = requestTileImage(this.layer, z, tx, ty, () => this.scheduleRender());
-        if (img) {
-          const sx = this.width / 2 + (tx * 256 - centerWorld.x) * tileZoomScale;
-          const sy = this.height / 2 + (ty * 256 - centerWorld.y) * tileZoomScale;
-          this.ctx.drawImage(img, sx, sy, tileScreenSize + 0.6, tileScreenSize + 0.6);
-          drewAny = true;
-        }
-      }
-    }
-    this._tilesLoadedAny = drewAny;
-    if (this.onTileStatus) this.onTileStatus(drewAny);
+  // =========================================================================
+  // OVERLAY SYNCHRONIZATION (Cattle, Zones, Heatmap, Trails, Draft, Farmer GPS)
+  // =========================================================================
+  _syncAllOverlays() {
+    if (!this.ready) return;
+    this._renderZones();
+    this._renderHeatmap();
+    this._renderTrail();
+    this._renderDraft();
+    this._renderCattle();
+    this._renderUserLocation();
   }
 
-  _drawZones() {
-    const ctx = this.ctx;
-    for (const z of this.zones) {
-      if (!z.polygon || z.polygon.length < 3) continue;
-      const pts = z.polygon.map(([la, ln]) => this.project(la, ln));
-      ctx.save();
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.closePath();
-
-      const alpha = z.active ? (z.zoneType === "keep_out" ? 0.24 : 0.16) : 0.08;
-      ctx.fillStyle = this._hexWithAlpha(z.color || "#24553B", alpha);
-      ctx.fill();
-
-      ctx.lineWidth = z.active ? 2.5 : 1.6;
-      ctx.strokeStyle = z.color || "#24553B";
-      if (!z.active || z.zoneType === "scheduled_paddock") {
-        ctx.setLineDash([8, 5]);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Zone name pill at centroid
-      const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-      const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-      const label = z.name + (z.active ? "" : " (Paused)");
-      ctx.font = "700 11px system-ui, sans-serif";
-      const tw = ctx.measureText(label).width;
-      ctx.fillStyle = "rgba(255, 253, 249, 0.88)";
-      this._roundRect(ctx, cx - tw / 2 - 7, cy - 10, tw + 14, 20, 6);
-      ctx.fill();
-      ctx.strokeStyle = z.color || "#24553B";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = "#142219";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, cx, cy);
-      ctx.restore();
+  _renderCattle() {
+    if (this.engine === "leaflet_earth") {
+      this._renderCattleLeaflet();
+    } else if (this.engine === "google") {
+      this._renderCattleGoogle();
     }
   }
 
-  _drawHeatmap() {
-    if (!this.heatmapEnabled) return;
-    const ctx = this.ctx;
-    const heatPts = buildGrazingHeatmapPoints(this.cattle, this.farm);
-    ctx.save();
-    for (const p of heatPts) {
-      const pt = this.project(p.lat, p.lng);
-      const radius = p.weight < 0 ? 54 : 38;
-      const grad = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, radius);
-      if (p.weight < 0) {
-        // Underused pasture area (cool teal/sage)
-        grad.addColorStop(0, "rgba(45, 138, 168, 0.44)");
-        grad.addColorStop(1, "rgba(45, 138, 168, 0)");
-      } else {
-        // Heavily grazed pasture hotspot (warm amber-terracotta)
-        grad.addColorStop(0, `rgba(198, 72, 28, ${0.34 * p.weight})`);
-        grad.addColorStop(0.55, `rgba(230, 162, 32, ${0.22 * p.weight})`);
-        grad.addColorStop(1, "rgba(230, 162, 32, 0)");
-      }
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+  _makePinHtml(cow) {
+    const collar = this._collarFor(cow);
+    const devState = collar ? getEffectiveDeviceState(collar) : "offline";
+    const color = STATUS_COLORS[cow.status] || STATUS_COLORS.healthy;
+    const isSel = cow.id === this.selectedAnimalId;
+    const isUrgent = cow.status === "alert";
+    const updatedTs = (collar && (collar.lastLocationAt || collar.lastHeartbeat)) || cow.lastSeen;
+    const aria = `${cow.earTag} ${cow.name} — ${cow.status} — Device ${devState} — Updated ${formatRelativeTime(updatedTs)}`;
+
+    return `
+      <div class="hg-map-pin ${isSel ? "is-selected" : ""} ${isUrgent ? "is-urgent" : ""}" style="--pin-color:${color};" role="button" tabindex="0" aria-label="${escapeHtml(aria)}">
+        <span class="hg-map-pin-dot"></span>
+        <span class="hg-map-pin-tag">${escapeHtml(cow.earTag)}</span>
+        ${devState === "offline" || devState === "low_battery" || devState === "needs_attention" ? `<span class="hg-map-pin-flag" title="${escapeHtml(devState)}">!</span>` : ""}
+      </div>
+    `;
   }
 
-  _drawTrail() {
-    if (!this.trailPoints || this.trailPoints.length < 2) return;
-    const ctx = this.ctx;
-    const pts = this.trailPoints.map((p) => this.project(p.lat, p.lng));
-    const upto =
-      this.playbackIndex >= 0 && this.playbackIndex < pts.length
-        ? this.playbackIndex
-        : pts.length - 1;
+  _renderCattleLeaflet() {
+    if (!this.lMap || !window.L) return;
+    const L = window.L;
+    const validIds = new Set();
 
-    ctx.save();
-    // Full trail ghost line
-    ctx.strokeStyle = "rgba(255, 253, 249, 0.5)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-
-    // Active played trail segment
-    ctx.strokeStyle = "#E69500";
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    for (let i = 0; i <= upto; i++) {
-      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
-      else ctx.lineTo(pts[i].x, pts[i].y);
-    }
-    ctx.stroke();
-
-    // Waypoint dots
-    for (let i = 0; i <= upto; i += Math.max(1, Math.floor(pts.length / 10))) {
-      ctx.fillStyle = "#FFFDF9";
-      ctx.beginPath();
-      ctx.arc(pts[i].x, pts[i].y, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#9A5B06";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    // Start marker
-    ctx.fillStyle = "#1D5A6E";
-    ctx.beginPath();
-    ctx.arc(pts[0].x, pts[0].y, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Playback head
-    const head = pts[upto];
-    ctx.fillStyle = "#E69500";
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#11261B";
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  _drawDraftPolygon() {
-    if (!this.drawingMode && !this.draftPolygon.length) return;
-    const ctx = this.ctx;
-    const pts = this.draftPolygon.map(([la, ln]) => this.project(la, ln));
-    ctx.save();
-    if (pts.length >= 2) {
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      if (this._hoverLatLng && this.drawingMode) {
-        const hp = this.project(this._hoverLatLng.lat, this._hoverLatLng.lng);
-        ctx.lineTo(hp.x, hp.y);
-      }
-      if (pts.length >= 3) {
-        ctx.closePath();
-        ctx.fillStyle = "rgba(36, 85, 59, 0.24)";
-        ctx.fill();
-      }
-      ctx.strokeStyle = "#E6B450";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    pts.forEach((p, idx) => {
-      ctx.fillStyle = "#FFFDF9";
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#1B3929";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.fillStyle = "#1B3929";
-      ctx.font = "700 9px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(idx + 1), p.x, p.y);
-    });
-    ctx.restore();
-  }
-
-  _drawCattlePins() {
-    const ctx = this.ctx;
-    // Draw unselected first, selected last on top
-    const ordered = [...this.cattle].sort((a, b) =>
-      a.id === this.selectedAnimalId ? 1 : b.id === this.selectedAnimalId ? -1 : 0
-    );
-
-    for (const cow of ordered) {
-      const pt = this.project(cow.lat, cow.lng);
-      if (pt.x < -40 || pt.x > this.width + 40 || pt.y < -40 || pt.y > this.height + 40) continue;
-      const color = STATUS_COLORS[cow.status] || STATUS_COLORS.healthy;
-      const selected = cow.id === this.selectedAnimalId;
-
-      ctx.save();
-      // Alert / Selected halo
-      if (selected || cow.status === "alert") {
-        ctx.fillStyle = selected ? "rgba(230, 180, 80, 0.42)" : "rgba(180, 35, 24, 0.26)";
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, selected ? 20 : 17, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Pin circle
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, selected ? 11.5 : 9.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#FFFDF9";
-      ctx.lineWidth = selected ? 3 : 2.2;
-      ctx.stroke();
-
-      // Inner dot
-      ctx.fillStyle = "#FFFDF9";
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Ear-tag label pill
-      const tag = selected ? `${cow.earTag} ${cow.name}` : cow.earTag;
-      ctx.font = selected ? "800 11.5px system-ui, sans-serif" : "700 10.5px system-ui, sans-serif";
-      const tw = ctx.measureText(tag).width;
-      const pillY = pt.y + (selected ? 16 : 13);
-      ctx.fillStyle = selected ? "#11261B" : "rgba(255, 253, 249, 0.94)";
-      this._roundRect(ctx, pt.x - tw / 2 - 5, pillY, tw + 10, 17, 5);
-      ctx.fill();
-      ctx.strokeStyle = selected ? "#E6B450" : "rgba(20, 34, 25, 0.28)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = selected ? "#FFFDF9" : "#142219";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tag, pt.x, pillY + 8.5);
-      ctx.restore();
-    }
-  }
-
-  _roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") {
-      ctx.roundRect(x, y, w, h, r);
-      return;
-    }
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  _hexWithAlpha(hex, alpha) {
-    const clean = hex.replace("#", "");
-    const r = parseInt(clean.slice(0, 2), 16) || 36;
-    const g = parseInt(clean.slice(2, 4), 16) || 85;
-    const b = parseInt(clean.slice(4, 6), 16) || 59;
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-
-  render() {
-    this._drawProceduralBase();
-    this._drawOnlineTiles();
-    this._drawHeatmap();
-    this._drawZones();
-    this._drawTrail();
-    this._drawDraftPolygon();
-    this._drawCattlePins();
-  }
-
-  _hitTestAnimal(px, py) {
-    let best = null;
-    let bestDist = 24;
     for (const cow of this.cattle) {
-      const pt = this.project(cow.lat, cow.lng);
-      const dist = Math.hypot(pt.x - px, pt.y - py);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = cow;
+      if (!isValidCoordinates(cow.lat, cow.lng)) continue;
+      validIds.add(cow.id);
+      const latlng = [Number(cow.lat), Number(cow.lng)];
+      const icon = L.divIcon({
+        className: "hg-leaflet-div-icon",
+        html: this._makePinHtml(cow),
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const existing = this.lMarkers.get(cow.id);
+      if (existing) {
+        existing.setLatLng(latlng);
+        existing.setIcon(icon);
+        existing.setZIndexOffset(cow.id === this.selectedAnimalId ? 900 : cow.status === "alert" ? 600 : 100);
+        if (existing.isPopupOpen()) {
+          existing.setPopupContent(this._buildMarkerPopupHtml(cow));
+          const popupEl = existing.getPopup()?.getElement();
+          this._bindPopupActions(popupEl, cow);
+        }
+      } else {
+        const marker = L.marker(latlng, {
+          icon,
+          zIndexOffset: cow.id === this.selectedAnimalId ? 900 : cow.status === "alert" ? 600 : 100,
+        }).addTo(this.lMap);
+
+        marker.bindPopup(() => this._buildMarkerPopupHtml(cow), {
+          maxWidth: 290,
+          closeButton: true,
+        });
+        marker.on("popupopen", (e) => {
+          this._bindPopupActions(e.popup.getElement(), cow);
+        });
+        marker.on("click", () => {
+          if (this.drawingMode) return;
+          this.selectedAnimalId = cow.id;
+          if (this.onSelectAnimal) this.onSelectAnimal(cow);
+        });
+        this.lMarkers.set(cow.id, marker);
       }
     }
-    return best;
+
+    for (const [id, marker] of this.lMarkers.entries()) {
+      if (!validIds.has(id)) {
+        this.lMap.removeLayer(marker);
+        this.lMarkers.delete(id);
+      }
+    }
   }
 
-  _bindEvents() {
-    const getPos = (e) => {
-      const rect = this.canvas.getBoundingClientRect();
-      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    };
+  _renderCattleGoogle() {
+    if (!this.gMap || !window.google) return;
+    const gmaps = window.google.maps;
+    const validIds = new Set();
 
-    this._onPointerDown = (e) => {
-      const pos = getPos(e);
-      this._dragging = true;
-      this._dragMoved = false;
-      this._lastPtr = pos;
-      try { this.canvas.setPointerCapture(e.pointerId); } catch {}
-    };
+    for (const cow of this.cattle) {
+      if (!isValidCoordinates(cow.lat, cow.lng)) continue;
+      validIds.add(cow.id);
+      const pos = { lat: Number(cow.lat), lng: Number(cow.lng) };
+      const color = STATUS_COLORS[cow.status] || STATUS_COLORS.healthy;
+      const isSel = cow.id === this.selectedAnimalId;
+      const icon = {
+        path: gmaps.SymbolPath.CIRCLE,
+        scale: isSel ? 12 : cow.status === "alert" ? 11 : 9,
+        fillColor: color,
+        fillOpacity: 1,
+        strokeColor: isSel ? "#11261B" : "#FFFDF9",
+        strokeWeight: isSel ? 3 : 2.5,
+      };
 
-    this._onPointerMove = (e) => {
-      const pos = getPos(e);
-      if (this.drawingMode) {
-        this._hoverLatLng = this.unproject(pos.x, pos.y);
-        this.scheduleRender();
+      const existing = this.gMarkers.get(cow.id);
+      if (existing) {
+        existing.setPosition(pos);
+        existing.setIcon(icon);
+        existing.setZIndex(isSel ? 900 : cow.status === "alert" ? 600 : 100);
+      } else {
+        const marker = new gmaps.Marker({
+          map: this.gMap,
+          position: pos,
+          title: `${cow.earTag} ${cow.name} (${cow.status})`,
+          label: {
+            text: cow.earTag,
+            color: "#11261B",
+            fontWeight: "700",
+            fontSize: "11px",
+            className: "hg-gmap-label",
+          },
+          icon,
+          zIndex: isSel ? 900 : cow.status === "alert" ? 600 : 100,
+        });
+        marker.addListener("click", () => {
+          if (this.drawingMode) return;
+          this.selectedAnimalId = cow.id;
+          const wrap = document.createElement("div");
+          wrap.innerHTML = this._buildMarkerPopupHtml(cow);
+          this._bindPopupActions(wrap, cow);
+          this.gInfoWindow.setContent(wrap);
+          this.gInfoWindow.open(this.gMap, marker);
+          if (this.onSelectAnimal) this.onSelectAnimal(cow);
+        });
+        this.gMarkers.set(cow.id, marker);
       }
-      if (!this._dragging || !this._lastPtr) return;
-      const dx = pos.x - this._lastPtr.x;
-      const dy = pos.y - this._lastPtr.y;
-      if (Math.hypot(dx, dy) > 4) this._dragMoved = true;
-      if (!this.drawingMode && this._dragMoved) {
-        const centerWorld = latLngToWorldPx(this.centerLat, this.centerLng, this.zoom);
-        const next = worldPxToLatLng(centerWorld.x - dx, centerWorld.y - dy, this.zoom);
-        this.centerLat = next.lat;
-        this.centerLng = next.lng;
-        this._lastPtr = pos;
-        this.scheduleRender();
+    }
+
+    for (const [id, marker] of this.gMarkers.entries()) {
+      if (!validIds.has(id)) {
+        marker.setMap(null);
+        this.gMarkers.delete(id);
       }
-    };
+    }
+  }
 
-    this._onPointerUp = (e) => {
-      const pos = getPos(e);
-      const wasClick = !this._dragMoved;
-      this._dragging = false;
-      this._lastPtr = null;
-      if (!wasClick) return;
-
-      if (this.drawingMode) {
-        const ll = this.unproject(pos.x, pos.y);
-        this.draftPolygon = [...this.draftPolygon, [ll.lat, ll.lng]];
-        if (this.onDraftChange) this.onDraftChange(this.draftPolygon);
-        this.scheduleRender();
-        return;
+  _renderZones() {
+    if (this.engine === "leaflet_earth" && this.lZonesGroup && window.L) {
+      const L = window.L;
+      this.lZonesGroup.clearLayers();
+      for (const z of this.zones) {
+        if (!z.polygon || z.polygon.length < 3) continue;
+        const poly = L.polygon(z.polygon, {
+          color: z.color || "#24553B",
+          weight: z.active ? 2.5 : 1.6,
+          dashArray: !z.active || z.zoneType === "scheduled_paddock" ? "8 5" : null,
+          fillColor: z.color || "#24553B",
+          fillOpacity: z.active ? (z.zoneType === "keep_out" ? 0.24 : 0.15) : 0.06,
+        }).addTo(this.lZonesGroup);
+        poly.bindTooltip(`${z.name}${z.active ? "" : " (Paused)"}`, {
+          permanent: true,
+          direction: "center",
+          className: "hg-zone-tooltip",
+        });
       }
-
-      const hit = this._hitTestAnimal(pos.x, pos.y);
-      if (hit && this.onSelectAnimal) {
-        this.selectedAnimalId = hit.id;
-        this.scheduleRender();
-        this.onSelectAnimal(hit);
+    } else if (this.engine === "google" && this.gMap && window.google) {
+      this.gZoneOverlays.forEach((o) => o.setMap(null));
+      this.gZoneOverlays = [];
+      const gmaps = window.google.maps;
+      for (const z of this.zones) {
+        if (!z.polygon || z.polygon.length < 3) continue;
+        const poly = new gmaps.Polygon({
+          paths: z.polygon.map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) })),
+          strokeColor: z.color || "#24553B",
+          strokeOpacity: z.active ? 0.92 : 0.5,
+          strokeWeight: z.active ? 2.5 : 1.5,
+          fillColor: z.color || "#24553B",
+          fillOpacity: z.active ? (z.zoneType === "keep_out" ? 0.24 : 0.15) : 0.06,
+          clickable: false,
+          map: this.gMap,
+        });
+        this.gZoneOverlays.push(poly);
       }
-    };
+    }
+  }
 
-    this._onWheel = (e) => {
-      e.preventDefault();
-      this.zoomBy(e.deltaY < 0 ? 0.35 : -0.35);
-    };
+  _renderHeatmap() {
+    if (this.engine === "leaflet_earth" && this.lHeatGroup && window.L) {
+      const L = window.L;
+      this.lHeatGroup.clearLayers();
+      if (!this.heatmapEnabled) return;
+      const pts = buildGrazingHeatmapPoints(this.cattle, this.farm);
+      for (const p of pts) {
+        if (!isValidCoordinates(p.lat, p.lng)) continue;
+        const isUnderused = p.weight < 0;
+        L.circle([p.lat, p.lng], {
+          radius: isUnderused ? 85 : 52,
+          stroke: false,
+          fillColor: isUnderused ? "#1D7898" : p.weight > 0.7 ? "#C6481C" : "#E6A220",
+          fillOpacity: isUnderused ? 0.3 : 0.22 * p.weight,
+          interactive: false,
+        }).addTo(this.lHeatGroup);
+      }
+    } else if (this.engine === "google" && this.gMap && window.google) {
+      this.gHeatOverlays.forEach((o) => o.setMap(null));
+      this.gHeatOverlays = [];
+      if (!this.heatmapEnabled) return;
+      const gmaps = window.google.maps;
+      const pts = buildGrazingHeatmapPoints(this.cattle, this.farm);
+      for (const p of pts) {
+        if (!isValidCoordinates(p.lat, p.lng)) continue;
+        const isUnderused = p.weight < 0;
+        const circle = new gmaps.Circle({
+          map: this.gMap,
+          center: { lat: Number(p.lat), lng: Number(p.lng) },
+          radius: isUnderused ? 85 : 52,
+          strokeWeight: 0,
+          fillColor: isUnderused ? "#1D7898" : p.weight > 0.7 ? "#C6481C" : "#E6A220",
+          fillOpacity: isUnderused ? 0.3 : 0.22 * p.weight,
+          clickable: false,
+        });
+        this.gHeatOverlays.push(circle);
+      }
+    }
+  }
 
-    this._onResize = () => this.resize();
+  _renderTrail() {
+    if (this.engine === "leaflet_earth" && this.lTrailGroup && window.L) {
+      const L = window.L;
+      this.lTrailGroup.clearLayers();
+      if (!this.trailPoints || this.trailPoints.length < 2) return;
+      const latlngs = this.trailPoints.map((p) => [Number(p.lat), Number(p.lng)]);
+      const upto =
+        this.playbackIndex >= 0 && this.playbackIndex < latlngs.length
+          ? this.playbackIndex
+          : latlngs.length - 1;
+      L.polyline(latlngs, { color: "#FFFDF9", weight: 5, opacity: 0.65, interactive: false }).addTo(this.lTrailGroup);
+      L.polyline(latlngs.slice(0, upto + 1), { color: "#E69500", weight: 3.5, opacity: 0.95, interactive: false }).addTo(this.lTrailGroup);
+      L.circleMarker(latlngs[0], { radius: 6, color: "#fff", weight: 2, fillColor: "#1D5A6E", fillOpacity: 1 }).addTo(this.lTrailGroup);
+      L.circleMarker(latlngs[upto], { radius: 9, color: "#11261B", weight: 2.5, fillColor: "#E69500", fillOpacity: 1 }).addTo(this.lTrailGroup);
+    } else if (this.engine === "google" && this.gMap && window.google) {
+      this.gTrailOverlays.forEach((o) => o.setMap(null));
+      this.gTrailOverlays = [];
+      if (!this.trailPoints || this.trailPoints.length < 2) return;
+      const gmaps = window.google.maps;
+      const path = this.trailPoints.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) }));
+      const upto =
+        this.playbackIndex >= 0 && this.playbackIndex < path.length ? this.playbackIndex : path.length - 1;
+      this.gTrailOverlays.push(
+        new gmaps.Polyline({ path, strokeColor: "#FFFDF9", strokeWeight: 5, strokeOpacity: 0.6, map: this.gMap }),
+        new gmaps.Polyline({ path: path.slice(0, upto + 1), strokeColor: "#E69500", strokeWeight: 3.5, strokeOpacity: 0.95, map: this.gMap }),
+        new gmaps.Marker({
+          map: this.gMap,
+          position: path[upto],
+          icon: { path: gmaps.SymbolPath.CIRCLE, scale: 8, fillColor: "#E69500", fillOpacity: 1, strokeColor: "#11261B", strokeWeight: 2.5 },
+        })
+      );
+    }
+  }
 
-    this.canvas.addEventListener("pointerdown", this._onPointerDown);
-    this.canvas.addEventListener("pointermove", this._onPointerMove);
-    this.canvas.addEventListener("pointerup", this._onPointerUp);
-    this.canvas.addEventListener("wheel", this._onWheel, { passive: false });
-    window.addEventListener("resize", this._onResize);
+  _renderDraft() {
+    if (this.engine === "leaflet_earth" && this.lDraftGroup && window.L) {
+      const L = window.L;
+      this.lDraftGroup.clearLayers();
+      if (!this.draftPolygon.length) return;
+      if (this.draftPolygon.length >= 3) {
+        L.polygon(this.draftPolygon, {
+          color: "#1B3929",
+          weight: 2.5,
+          dashArray: "6 4",
+          fillColor: "#24553B",
+          fillOpacity: 0.24,
+        }).addTo(this.lDraftGroup);
+      } else if (this.draftPolygon.length === 2) {
+        L.polyline(this.draftPolygon, { color: "#1B3929", weight: 2.5, dashArray: "6 4" }).addTo(this.lDraftGroup);
+      }
+      this.draftPolygon.forEach((pt, idx) => {
+        L.circleMarker(pt, {
+          radius: 7,
+          color: "#1B3929",
+          weight: 2.5,
+          fillColor: "#FFFDF9",
+          fillOpacity: 1,
+        })
+          .bindTooltip(String(idx + 1), { permanent: true, direction: "top" })
+          .addTo(this.lDraftGroup);
+      });
+    } else if (this.engine === "google" && this.gMap && window.google) {
+      this.gDraftOverlays.forEach((o) => o.setMap(null));
+      this.gDraftOverlays = [];
+      if (!this.draftPolygon.length) return;
+      const gmaps = window.google.maps;
+      const path = this.draftPolygon.map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) }));
+      if (path.length >= 3) {
+        this.gDraftOverlays.push(
+          new gmaps.Polygon({
+            paths: path,
+            strokeColor: "#1B3929",
+            strokeWeight: 2.5,
+            fillColor: "#24553B",
+            fillOpacity: 0.24,
+            clickable: false,
+            map: this.gMap,
+          })
+        );
+      } else if (path.length === 2) {
+        this.gDraftOverlays.push(
+          new gmaps.Polyline({ path, strokeColor: "#1B3929", strokeWeight: 2.5, map: this.gMap })
+        );
+      }
+      path.forEach((pos, idx) => {
+        this.gDraftOverlays.push(
+          new gmaps.Marker({
+            map: this.gMap,
+            position: pos,
+            label: { text: String(idx + 1), color: "#11261B", fontWeight: "700", fontSize: "11px" },
+            icon: { path: gmaps.SymbolPath.CIRCLE, scale: 7, fillColor: "#FFFDF9", fillOpacity: 1, strokeColor: "#1B3929", strokeWeight: 2.5 },
+          })
+        );
+      });
+    }
+  }
+
+  _renderUserLocation() {
+    if (this.engine === "leaflet_earth" && this.lUserGroup && window.L) {
+      const L = window.L;
+      this.lUserGroup.clearLayers();
+      if (!this.userLocation || !isValidCoordinates(this.userLocation.lat, this.userLocation.lng)) return;
+      const ll = [this.userLocation.lat, this.userLocation.lng];
+      if (this.userLocation.accuracyM > 0) {
+        L.circle(ll, {
+          radius: Math.min(250, this.userLocation.accuracyM),
+          color: "#2563EB",
+          weight: 1.5,
+          fillColor: "#3B82F6",
+          fillOpacity: 0.16,
+          interactive: false,
+        }).addTo(this.lUserGroup);
+      }
+      L.circleMarker(ll, {
+        radius: 8,
+        color: "#FFFFFF",
+        weight: 3,
+        fillColor: "#2563EB",
+        fillOpacity: 1,
+      })
+        .bindTooltip("Your Device Location", { direction: "top" })
+        .addTo(this.lUserGroup);
+    } else if (this.engine === "google" && this.gMap && window.google) {
+      this.gUserOverlays.forEach((o) => o.setMap(null));
+      this.gUserOverlays = [];
+      if (!this.userLocation || !isValidCoordinates(this.userLocation.lat, this.userLocation.lng)) return;
+      const gmaps = window.google.maps;
+      const pos = { lat: this.userLocation.lat, lng: this.userLocation.lng };
+      if (this.userLocation.accuracyM > 0) {
+        this.gUserOverlays.push(
+          new gmaps.Circle({
+            map: this.gMap,
+            center: pos,
+            radius: Math.min(250, this.userLocation.accuracyM),
+            strokeColor: "#2563EB",
+            strokeWeight: 1.5,
+            fillColor: "#3B82F6",
+            fillOpacity: 0.16,
+            clickable: false,
+          })
+        );
+      }
+      this.gUserOverlays.push(
+        new gmaps.Marker({
+          map: this.gMap,
+          position: pos,
+          title: "Your Device Location",
+          icon: { path: gmaps.SymbolPath.CIRCLE, scale: 8, fillColor: "#2563EB", fillOpacity: 1, strokeColor: "#FFFFFF", strokeWeight: 3 },
+        })
+      );
+    }
+  }
+
+  _destroyEngineInstances() {
+    if (this._tileCheckTimer) {
+      clearTimeout(this._tileCheckTimer);
+      this._tileCheckTimer = null;
+    }
+    if (this._unsubGoogleAuth) {
+      this._unsubGoogleAuth();
+      this._unsubGoogleAuth = null;
+    }
+    if (this.lMap) {
+      try {
+        this.lMap.remove();
+      } catch {}
+      this.lMap = null;
+      this.lBaseLayers = [];
+      this.lZonesGroup = null;
+      this.lHeatGroup = null;
+      this.lTrailGroup = null;
+      this.lDraftGroup = null;
+      this.lUserGroup = null;
+      this.lMarkers.clear();
+    }
+    if (this.gMap) {
+      this.gMarkers.forEach((m) => m.setMap(null));
+      this.gMarkers.clear();
+      this.gZoneOverlays.forEach((o) => o.setMap(null));
+      this.gHeatOverlays.forEach((o) => o.setMap(null));
+      this.gTrailOverlays.forEach((o) => o.setMap(null));
+      this.gDraftOverlays.forEach((o) => o.setMap(null));
+      this.gUserOverlays.forEach((o) => o.setMap(null));
+      this.gZoneOverlays = [];
+      this.gHeatOverlays = [];
+      this.gTrailOverlays = [];
+      this.gDraftOverlays = [];
+      this.gUserOverlays = [];
+      this.gInfoWindow = null;
+      this.gMap = null;
+    }
+    this.ready = false;
   }
 
   destroy() {
-    if (this._raf) cancelAnimationFrame(this._raf);
-    this.canvas.removeEventListener("pointerdown", this._onPointerDown);
-    this.canvas.removeEventListener("pointermove", this._onPointerMove);
-    this.canvas.removeEventListener("pointerup", this._onPointerUp);
-    this.canvas.removeEventListener("wheel", this._onWheel);
-    window.removeEventListener("resize", this._onResize);
+    this.destroyed = true;
+    this._destroyEngineInstances();
   }
 }

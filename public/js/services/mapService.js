@@ -1,75 +1,218 @@
-/** Map projection, online tile loader with seamless offline agricultural fallback,
- * trail distance calculations, and grazing heatmap grid synthesis.
+/** Real Earth map provider loader (Google Maps JS API + Leaflet Real Earth Layers),
+ * trail distance calculations, and grazing heatmap synthesis.
+ *
+ * API keys are supplied strictly via server environment configuration (/api/auth/me)
+ * and never hardcoded in client source files.
  */
 
 import { haversineMeters } from "./sensorService.js";
-import { isEffectivelyOffline } from "./apiClient.js";
 
-const TILE_PROVIDERS = {
-  street: {
-    label: "Street",
-    url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
-    attribution: "OpenStreetMap tiles (when online) + HerdGuard pasture overlay",
+const mapConfig = {
+  provider:
+    (typeof window !== "undefined" && window.__HERDGUARD_MAPS__ && window.__HERDGUARD_MAPS__.provider) ||
+    "leaflet_earth",
+  googleApiKey:
+    (typeof window !== "undefined" && window.__HERDGUARD_MAPS__ && window.__HERDGUARD_MAPS__.googleApiKey) ||
+    "",
+  googleMapId:
+    (typeof window !== "undefined" && window.__HERDGUARD_MAPS__ && window.__HERDGUARD_MAPS__.googleMapId) ||
+    "",
+};
+
+export function configureMapProvider(cfg = {}) {
+  if (cfg.googleApiKey !== undefined) mapConfig.googleApiKey = String(cfg.googleApiKey || "").trim();
+  if (cfg.googleMapId !== undefined) mapConfig.googleMapId = String(cfg.googleMapId || "").trim();
+  mapConfig.provider = mapConfig.googleApiKey ? "google" : (cfg.provider || "leaflet_earth");
+}
+
+export function getMapProviderConfig() {
+  return { ...mapConfig };
+}
+
+export const EARTH_LAYERS = {
+  satellite: {
+    id: "satellite",
+    label: "Satellite",
+    googleMapTypeId: "hybrid",
+    tileUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    overlayUrls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    ],
+    maxZoom: 19,
+    maxNativeZoom: 18,
+    attribution: "Imagery © Esri, Maxar, Earthstar Geographics · Roads © Esri",
   },
   terrain: {
+    id: "terrain",
     label: "Terrain",
-    url: (z, x, y) => `https://tile.opentopomap.org/${z}/${x}/${y}.png`,
-    attribution: "OpenTopoMap terrain (when online) + HerdGuard pasture overlay",
+    googleMapTypeId: "terrain",
+    tileUrl: "https://tile.opentopomap.org/{z}/{x}/{y}.png",
+    overlayUrls: [],
+    maxZoom: 18,
+    maxNativeZoom: 17,
+    attribution: "Terrain © OpenTopoMap (CC-BY-SA) · Map data © OpenStreetMap contributors",
   },
-  satellite: {
-    label: "Satellite",
-    url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
-    attribution: "Esri World Imagery (when online) + HerdGuard pasture overlay",
+  street: {
+    id: "street",
+    label: "Street",
+    googleMapTypeId: "roadmap",
+    tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    overlayUrls: [],
+    maxZoom: 19,
+    maxNativeZoom: 19,
+    attribution: "Map data © OpenStreetMap contributors",
   },
 };
 
-const tileCache = new Map();
-
 export function getLayerMeta(layer) {
-  return TILE_PROVIDERS[layer] || TILE_PROVIDERS.satellite;
+  return EARTH_LAYERS[layer] || EARTH_LAYERS.satellite;
 }
 
-export function latLngToWorldPx(lat, lng, zoom) {
-  const scale = 256 * Math.pow(2, zoom);
-  const x = ((lng + 180) / 360) * scale;
-  const sinLat = Math.sin((lat * Math.PI) / 180);
-  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
-  return { x, y };
-}
-
-export function worldPxToLatLng(x, y, zoom) {
-  const scale = 256 * Math.pow(2, zoom);
-  const lng = (x / scale) * 360 - 180;
-  const n = Math.PI - (2 * Math.PI * y) / scale;
-  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
-}
-
-export function requestTileImage(layer, z, x, y, onReady) {
-  if (isEffectivelyOffline()) return null;
-  const maxTile = Math.pow(2, z);
-  const wx = ((x % maxTile) + maxTile) % maxTile;
-  if (y < 0 || y >= maxTile) return null;
-  const key = `${layer}:${z}:${wx}:${y}`;
-  const existing = tileCache.get(key);
-  if (existing) {
-    return existing.status === "ok" ? existing.img : null;
+export function getMapProviderDisplay(activeEngine = null) {
+  const eng = activeEngine || (mapConfig.googleApiKey ? "google" : "leaflet_earth");
+  if (eng === "google") {
+    return {
+      engine: "google",
+      name: "Google Maps",
+      detail: "Google Maps JS SDK (Satellite Hybrid, Terrain & Roads)",
+    };
   }
-  const provider = TILE_PROVIDERS[layer];
-  if (!provider) return null;
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  const entry = { status: "loading", img };
-  tileCache.set(key, entry);
-  img.onload = () => {
-    entry.status = "ok";
-    if (onReady) onReady();
+  return {
+    engine: "leaflet_earth",
+    name: "Real Earth Map (Esri / OpenStreetMap)",
+    detail: "Live Earth Satellite Imagery, OpenTopoMap Terrain & OpenStreetMap Roads",
   };
-  img.onerror = () => {
-    entry.status = "error";
-  };
-  img.src = provider.url(z, wx, y);
-  return null;
+}
+
+let googleSdkPromise = null;
+const googleAuthErrorListeners = new Set();
+
+export function onGoogleMapsAuthFailure(fn) {
+  googleAuthErrorListeners.add(fn);
+  return () => googleAuthErrorListeners.delete(fn);
+}
+
+/** Dynamically load the official Google Maps JavaScript SDK using the configured env API key. */
+export function loadGoogleMapsSdk(apiKey = mapConfig.googleApiKey) {
+  if (!apiKey) {
+    return Promise.reject(new Error("GOOGLE_MAPS_API_KEY is not configured in the server environment."));
+  }
+  if (typeof window !== "undefined" && window.google && window.google.maps && window.google.maps.Map) {
+    return Promise.resolve(window.google.maps);
+  }
+  if (googleSdkPromise) return googleSdkPromise;
+
+  googleSdkPromise = new Promise((resolve, reject) => {
+    const prevAuthFail = window.gm_authFailure;
+    window.gm_authFailure = () => {
+      googleAuthErrorListeners.forEach((cb) => {
+        try {
+          cb("Google Maps rejected the API key or HTTP referrer restriction. Verify GOOGLE_MAPS_API_KEY and allowed origins in Google Cloud Console.");
+        } catch {}
+      });
+      if (typeof prevAuthFail === "function") prevAuthFail();
+    };
+
+    const cbName = "__hgGoogleMapsReady";
+    const timer = setTimeout(() => {
+      googleSdkPromise = null;
+      reject(new Error("Timed out connecting to Google Maps JavaScript API."));
+    }, 10000);
+
+    window[cbName] = () => {
+      clearTimeout(timer);
+      delete window[cbName];
+      if (window.google && window.google.maps && window.google.maps.Map) {
+        resolve(window.google.maps);
+      } else {
+        googleSdkPromise = null;
+        reject(new Error("Google Maps SDK loaded without google.maps.Map."));
+      }
+    };
+
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&callback=${cbName}`;
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => {
+      clearTimeout(timer);
+      delete window[cbName];
+      googleSdkPromise = null;
+      reject(new Error("Could not load Google Maps JavaScript SDK. Check your internet connection or key restrictions."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return googleSdkPromise;
+}
+
+let leafletSdkPromise = null;
+
+function injectStylesheet(href) {
+  if (document.querySelector(`link[href="${href}"]`)) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  link.crossOrigin = "";
+  document.head.appendChild(link);
+}
+
+function loadScriptUrl(src, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timed out loading ${src}`)), timeoutMs);
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.crossOrigin = "";
+    script.onload = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error(`Failed to load ${src}`));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+/** Dynamically load Leaflet 1.9.4 for real interactive Earth tile maps (Esri Satellite, OpenTopoMap, OSM). */
+export function loadLeafletSdk() {
+  if (typeof window !== "undefined" && window.L && typeof window.L.map === "function") {
+    return Promise.resolve(window.L);
+  }
+  if (leafletSdkPromise) return leafletSdkPromise;
+
+  const cdns = [
+    {
+      css: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    },
+    {
+      css: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+    },
+  ];
+
+  leafletSdkPromise = (async () => {
+    let lastErr = null;
+    for (const cdn of cdns) {
+      try {
+        injectStylesheet(cdn.css);
+        await loadScriptUrl(cdn.js, 8000);
+        if (window.L && typeof window.L.map === "function") {
+          return window.L;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    leafletSdkPromise = null;
+    throw lastErr || new Error("Could not connect to the live map library. Check your internet connection.");
+  })();
+
+  return leafletSdkPromise;
 }
 
 export function computeTrailDistanceMeters(points) {
@@ -81,7 +224,7 @@ export function computeTrailDistanceMeters(points) {
   return total;
 }
 
-/** Synthesize grazing intensity hotspots from cattle 30-day & 7-day trails + pasture coordinates. */
+/** Synthesize grazing intensity hotspots from cattle 7-day trails + pasture coordinates. */
 export function buildGrazingHeatmapPoints(cattle, farm) {
   const pts = [];
   for (const cow of cattle) {
@@ -89,9 +232,10 @@ export function buildGrazingHeatmapPoints(cattle, farm) {
     for (const p of t7) {
       pts.push({ lat: p.lat, lng: p.lng, weight: p.activity === "Grazing" ? 1.0 : 0.45 });
     }
-    pts.push({ lat: cow.lat, lng: cow.lng, weight: 0.9 });
+    if (Number.isFinite(Number(cow.lat)) && Number.isFinite(Number(cow.lng))) {
+      pts.push({ lat: cow.lat, lng: cow.lng, weight: 0.9 });
+    }
   }
-  // Add explicit underused southeast pasture markers so farmers see contrast clearly
   if (farm) {
     pts.push({ lat: farm.centerLat - 0.0028, lng: farm.centerLng - 0.0005, weight: -0.6 });
     pts.push({ lat: farm.centerLat - 0.0022, lng: farm.centerLng + 0.0014, weight: -0.6 });

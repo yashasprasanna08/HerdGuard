@@ -181,6 +181,7 @@ class HerdGuardVerificationTests(unittest.TestCase):
             self.assertNotIn("HerdGuard!2026", txt, f"Hardcoded password found in {js_file}")
             self.assertNotIn(".session_secret", txt, f"Secret path reference found in {js_file}")
             self.assertNotIn("sb_secret_", txt, f"Supabase secret key leaked into public file {js_file}")
+            self.assertNotRegex(txt, r"AIza[0-9A-Za-z_-]{20}", f"Hardcoded Google Maps API key found in {js_file}")
             lex_err = _check_js_lexical_balance(txt)
             self.assertIsNone(lex_err, f"JS lexical error in {js_file.name}: {lex_err}")
 
@@ -236,6 +237,19 @@ class HerdGuardVerificationTests(unittest.TestCase):
         self.assertIn("getEffectiveUnits", i18n_idx)
         self.assertIn('[dir="rtl"]', (public_dir / "styles" / "app.css").read_text(encoding="utf-8"))
 
+        # Verify real Earth map implementation (no fake/procedural illustrated map, supports Google Maps SDK + Leaflet Earth)
+        live_map_src = (public_dir / "js" / "components" / "liveMap.js").read_text(encoding="utf-8")
+        self.assertNotIn("_drawProceduralBase", live_map_src, "Mock procedural map must not exist")
+        self.assertIn("Live Map Provider Unavailable", live_map_src)
+        self.assertIn("loadGoogleMapsSdk", live_map_src)
+        self.assertIn("loadLeafletSdk", live_map_src)
+        self.assertIn("locateUser", live_map_src)
+        map_svc_src = (public_dir / "js" / "services" / "mapService.js").read_text(encoding="utf-8")
+        self.assertIn("maps.googleapis.com/maps/api/js", map_svc_src)
+        self.assertIn("World_Imagery", map_svc_src)
+        self.assertIn("tile.openstreetmap.org", map_svc_src)
+        self.assertIn("tile.opentopomap.org", map_svc_src)
+
         # Verify deployment config files parse cleanly
         vercel_cfg = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
         self.assertEqual(vercel_cfg.get("outputDirectory"), "public")
@@ -258,6 +272,10 @@ class HerdGuardVerificationTests(unittest.TestCase):
             st_ep, _, data_ep = client.request("GET", check_ep)
             self.assertEqual(st_ep, 200)
             self.assertNotIn("sb_secret_", json.dumps(data_ep), f"Secret key leaked in {check_ep}")
+            if check_ep == "/api/health":
+                self.assertIn("mapProvider", data_ep)
+            if check_ep == "/api/auth/me":
+                self.assertIn("maps", data_ep)
 
     def test_02_complete_primary_user_journey(self):
         """Register -> Farm Setup -> Review Alerts -> Locate Animal -> Open Profile -> Record & Assign Follow-up."""

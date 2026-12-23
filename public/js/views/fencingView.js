@@ -257,16 +257,29 @@ export function renderFencingView() {
     <div class="grid-main-aside" style="margin-bottom:18px;">
       <section class="map-stage" style="min-height:460px;">
         <div class="map-toolbar">
-          <strong>Interactive Fence Map</strong>
+          <strong>Interactive Earth Fence Map</strong>
           <span class="badge badge-demo">Simulated GPS &amp; Collar Fence</span>
-          <div style="margin-left:auto;display:flex;gap:6px;">
-            <button type="button" class="btn btn-sm btn-secondary" id="fmap-zoom-in">+</button>
-            <button type="button" class="btn btn-sm btn-secondary" id="fmap-zoom-out">−</button>
-            <button type="button" class="btn btn-sm btn-secondary" id="fmap-fit">Fit</button>
+          <div class="pill-group" role="group" aria-label="Fence map base layer" style="margin-inline-start:auto;">
+            ${[
+              ["satellite", t("map.layerSatellite")],
+              ["terrain", t("map.layerTerrain")],
+              ["street", t("map.layerStreet")],
+            ]
+              .map(
+                ([l, lbl]) =>
+                  `<button type="button" class="pill-btn ${state.mapLayer === l ? "active" : ""}" style="min-height:34px;padding:3px 9px;" data-fmap-layer="${l}">${escapeHtml(lbl)}</button>`
+              )
+              .join("")}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm btn-secondary" id="fmap-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="fmap-zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="fmap-fit" aria-label="Fit herd">⌖</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="fmap-my-loc" aria-label="Show my location">📍</button>
           </div>
         </div>
         <div class="map-canvas-host" style="min-height:400px;">
-          <canvas id="hg-fence-map-canvas" class="map-canvas ${isDrawingZone ? "drawing" : ""}"></canvas>
+          <div id="hg-fence-map-canvas" class="map-surface ${isDrawingZone ? "drawing" : ""}" role="region" aria-label="Interactive Earth virtual fencing map"></div>
         </div>
       </section>
 
@@ -424,22 +437,33 @@ export function mountFencingView(root) {
     fenceMapCtrl = new LiveMapController(canvas, {
       farm: state.activeFarm,
       cattle: state.cattle,
+      collars: state.collars,
+      alerts: state.alerts,
       zones: state.zones,
       layer: state.mapLayer,
       drawingMode: isDrawingZone,
       draftPolygon: draftPoly,
+      demoMode: state.demoMode,
       onDraftChange(pts) {
         draftPoly = pts;
         const finishBtn = root.querySelector("#fence-finish-draw");
         const undoBtn = root.querySelector("#fence-undo-pt");
         if (finishBtn) {
-          finishBtn.textContent = `Finish Polygon (${pts.length} pts)`;
+          finishBtn.textContent = t("fencing.finishPoly", { count: pts.length });
           finishBtn.disabled = pts.length < 3;
         }
         if (undoBtn) undoBtn.disabled = pts.length === 0;
       },
       onSelectAnimal(cow) {
         locateAnimalOnMap(cow.id);
+      },
+      onNavigateAnimal(cow, alertObj) {
+        openNavigateAnimalModal(cow, alertObj);
+      },
+      onLocationStatus(res) {
+        if (res.status !== "granted" && res.status !== "checking") {
+          showToast(res.message, "warning");
+        }
       },
     });
   }
@@ -476,9 +500,19 @@ export function mountFencingView(root) {
     });
   }
 
-  root.querySelector("#fmap-zoom-in")?.addEventListener("click", () => fenceMapCtrl?.zoomBy(0.6));
-  root.querySelector("#fmap-zoom-out")?.addEventListener("click", () => fenceMapCtrl?.zoomBy(-0.6));
+  root.querySelectorAll("[data-fmap-layer]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      state.mapLayer = btn.dataset.fmapLayer;
+      root.querySelectorAll("[data-fmap-layer]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.fmapLayer === state.mapLayer)
+      );
+      fenceMapCtrl?.setLayer(state.mapLayer);
+    })
+  );
+  root.querySelector("#fmap-zoom-in")?.addEventListener("click", () => fenceMapCtrl?.zoomBy(1));
+  root.querySelector("#fmap-zoom-out")?.addEventListener("click", () => fenceMapCtrl?.zoomBy(-1));
   root.querySelector("#fmap-fit")?.addEventListener("click", () => fenceMapCtrl?.fitHerd());
+  root.querySelector("#fmap-my-loc")?.addEventListener("click", () => fenceMapCtrl?.locateUser());
 
   root.querySelectorAll("[data-zone-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
