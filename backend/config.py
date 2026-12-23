@@ -65,11 +65,21 @@ def _load_dotenv_file(env_path: Path) -> None:
 _load_dotenv_file(BASE_DIR / ".env.local")
 _load_dotenv_file(BASE_DIR / ".env")
 
-SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or os.environ.get("SUPABASE_URL") or ""
+SUPABASE_URL = (os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = (
-    os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
-    or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+    os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+    or os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
     or ""
+)
+# Server-only secret key — NEVER send to browser or include in API responses
+SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY") or ""
+SUPABASE_JWKS_URL = (
+    os.environ.get("SUPABASE_JWKS_URL")
+    or (f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else "")
+)
+SUPABASE_SYNC_ENABLED = (
+    bool(SUPABASE_URL and SUPABASE_SECRET_KEY)
+    and os.environ.get("HERDGUARD_DISABLE_SUPABASE_SYNC", "").lower() not in ("1", "true", "yes")
 )
 
 SESSION_COOKIE_NAME = "hg_session"

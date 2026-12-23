@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from . import auth, config, pdf_export, seed
+from . import auth, config, pdf_export, seed, supabase_store
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -34,13 +34,20 @@ def _json_loads(raw: str | None, default: Any) -> Any:
 
 
 def _log_audit(conn, farm_id: str, user: dict[str, Any], action: str, target_type: str, target_label: str, details: str = "") -> None:
+    aid = str(uuid.uuid4())
+    now_iso = auth.iso_now()
     conn.execute(
         """
         INSERT INTO audit_logs (id, farm_id, user_name, user_role, action, target_type, target_label, details, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (str(uuid.uuid4()), farm_id, user["name"], user["role"], action, target_type, target_label, details, auth.iso_now()),
+        (aid, farm_id, user["name"], user["role"], action, target_type, target_label, details, now_iso),
     )
+    supabase_store.insert_audit({
+        "id": aid, "farmId": farm_id, "userName": user["name"], "userRole": user["role"],
+        "action": action, "targetType": target_type, "targetLabel": target_label,
+        "details": details, "createdAt": now_iso,
+    })
 
 
 def _polygon_area_ha(points: list[list[float]]) -> float:
@@ -342,7 +349,9 @@ def _apply_cattle_patch(conn, user: dict[str, Any], cattle_id: str, body: dict[s
     _log_audit(conn, row["farm_id"], user, "Updated Animal Profile", "cattle", f"{row['ear_tag']} {row['name']}", f"Group: {group_name}, Status: {status}")
     conn.commit()
     updated = conn.execute("SELECT * FROM cattle WHERE id = ?", (cattle_id,)).fetchone()
-    return _serialize_cattle(updated)
+    ser = _serialize_cattle(updated)
+    supabase_store.upsert_cattle(ser)
+    return ser
 
 
 def _apply_alert_patch(conn, user: dict[str, Any], alert_id: str, body: dict[str, Any], force: bool = False) -> dict[str, Any]:
@@ -384,7 +393,9 @@ def _apply_alert_patch(conn, user: dict[str, Any], alert_id: str, body: dict[str
     )
     _log_audit(conn, row["farm_id"], user, f"Alert {new_status.title()}", "alert", f"{row['ear_tag'] or ''} {row['title']}".strip(), assigned_note or f"Assigned to: {assigned_to or 'Unassigned'}")
     conn.commit()
-    return _serialize_alert(conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
+    ser = _serialize_alert(conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone())
+    supabase_store.upsert_alert(ser)
+    return ser
 
 
 def _create_health_record(conn, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
@@ -472,7 +483,12 @@ def _create_health_record(conn, user: dict[str, Any], body: dict[str, Any]) -> d
     )
     _log_audit(conn, cow["farm_id"], user, f"Added {record_type.replace('_', ' ').title()} Record", "cattle", f"{cow['ear_tag']} {cow['name']}", title)
     conn.commit()
-    return _serialize_record(conn.execute("SELECT * FROM health_records WHERE id = ?", (rec_id,)).fetchone())
+    ser = _serialize_record(conn.execute("SELECT * FROM health_records WHERE id = ?", (rec_id,)).fetchone())
+    supabase_store.upsert_record(ser)
+    updated_cow = conn.execute("SELECT * FROM cattle WHERE id = ?", (cattle_id,)).fetchone()
+    if updated_cow:
+        supabase_store.upsert_cattle(_serialize_cattle(updated_cow))
+    return ser
 
 
 def handle_api_request(
@@ -506,6 +522,7 @@ def handle_api_request(
                 "ok": True,
                 "demoMode": config.DEMO_MODE,
                 "supabaseConfigured": bool(config.SUPABASE_URL and config.SUPABASE_PUBLISHABLE_KEY),
+                "supabaseServerSync": supabase_store.is_enabled(),
                 "serverTime": auth.iso_now(),
             })
 
@@ -767,6 +784,7 @@ def handle_api_request(
             conn.execute("UPDATE users SET active_farm_id = ?, onboarding_complete = 1 WHERE id = ?", (fid, user["id"]))
             conn.commit()
             farm = _serialize_farm(conn.execute("SELECT * FROM farms WHERE id = ?", (fid,)).fetchone())
+            supabase_store.upsert_farm(farm)
             return json_resp(201, {"farm": farm, "message": f"{name} is ready with simulated demo telemetry."})
 
         if method == "POST" and re.match(r"^/api/farms/[^/]+/select$", path):
@@ -800,7 +818,9 @@ def handle_api_request(
             )
             _log_audit(conn, fid, user, "Updated Farm Settings", "farm", name, f"Units: {units}")
             conn.commit()
-            return json_resp(200, {"farm": _serialize_farm(conn.execute("SELECT * FROM farms WHERE id = ?", (fid,)).fetchone())})
+            farm = _serialize_farm(conn.execute("SELECT * FROM farms WHERE id = ?", (fid,)).fetchone())
+            supabase_store.upsert_farm(farm)
+            return json_resp(200, {"farm": farm})
 
         # ---- ALERTS ----
         if method == "PATCH" and re.match(r"^/api/alerts/[^/]+$", path):
@@ -874,7 +894,11 @@ def handle_api_request(
             )
             _log_audit(conn, fid, user, "Registered New Animal", "cattle", f"{ear_tag} {name}", f"Breed: {breed}, Group: {group_name}")
             conn.commit()
-            return json_resp(201, {"animal": _serialize_cattle(conn.execute("SELECT * FROM cattle WHERE id = ?", (cid,)).fetchone())})
+            ser_cow = _serialize_cattle(conn.execute("SELECT * FROM cattle WHERE id = ?", (cid,)).fetchone())
+            ser_collar = _serialize_collar(conn.execute("SELECT * FROM collars WHERE id = ?", (collar_id,)).fetchone())
+            supabase_store.upsert_cattle(ser_cow)
+            supabase_store.upsert_collar(ser_collar)
+            return json_resp(201, {"animal": ser_cow})
 
         # ---- HEALTH & BREEDING RECORDS ----
         if method == "POST" and path == "/api/records":
@@ -897,7 +921,9 @@ def handle_api_request(
             )
             _log_audit(conn, row["farm_id"], user, "Edited Health Record", "record", f"{row['ear_tag']} · {title}", details[:100])
             conn.commit()
-            return json_resp(200, {"record": _serialize_record(conn.execute("SELECT * FROM health_records WHERE id = ?", (rid,)).fetchone())})
+            ser = _serialize_record(conn.execute("SELECT * FROM health_records WHERE id = ?", (rid,)).fetchone())
+            supabase_store.upsert_record(ser)
+            return json_resp(200, {"record": ser})
 
         if method == "DELETE" and re.match(r"^/api/records/[^/]+$", path):
             _require_perm(user, "delete_records", "Only Farm Owners can delete permanent health records.")
@@ -908,6 +934,7 @@ def handle_api_request(
             conn.execute("DELETE FROM health_records WHERE id = ?", (rid,))
             _log_audit(conn, row["farm_id"], user, "Deleted Record", "record", f"{row['ear_tag']} · {row['title']}", "")
             conn.commit()
+            supabase_store.delete_record(rid)
             return json_resp(200, {"deleted": rid})
 
         # ---- FOLLOW-UPS ----
@@ -950,7 +977,9 @@ def handle_api_request(
                 )
             _log_audit(conn, fid, user, "Assigned Follow-up", "followup", f"{ear_tag} {title}".strip(), f"Assigned to {assigned_to}")
             conn.commit()
-            return json_resp(201, {"followup": _serialize_followup(conn.execute("SELECT * FROM followups WHERE id = ?", (fuid,)).fetchone())})
+            ser = _serialize_followup(conn.execute("SELECT * FROM followups WHERE id = ?", (fuid,)).fetchone())
+            supabase_store.upsert_followup(ser)
+            return json_resp(201, {"followup": ser})
 
         if method == "PATCH" and re.match(r"^/api/followups/[^/]+$", path):
             fuid = path.split("/")[3]
@@ -964,7 +993,9 @@ def handle_api_request(
             conn.execute("UPDATE followups SET status = ?, notes = ?, updated_at = ? WHERE id = ?", (status, notes, auth.iso_now(), fuid))
             _log_audit(conn, row["farm_id"], user, f"Follow-up {status.title()}", "followup", row["title"], notes[:100])
             conn.commit()
-            return json_resp(200, {"followup": _serialize_followup(conn.execute("SELECT * FROM followups WHERE id = ?", (fuid,)).fetchone())})
+            ser = _serialize_followup(conn.execute("SELECT * FROM followups WHERE id = ?", (fuid,)).fetchone())
+            supabase_store.upsert_followup(ser)
+            return json_resp(200, {"followup": ser})
 
         # ---- ZONES (VIRTUAL FENCING) ----
         if method == "POST" and path == "/api/zones":
@@ -999,7 +1030,9 @@ def handle_api_request(
             )
             _log_audit(conn, fid, user, "Created Virtual Zone", "zone", name, f"Type: {zone_type}, Area: {area_ha} ha")
             conn.commit()
-            return json_resp(201, {"zone": _serialize_zone(conn.execute("SELECT * FROM zones WHERE id = ?", (zid,)).fetchone())})
+            ser = _serialize_zone(conn.execute("SELECT * FROM zones WHERE id = ?", (zid,)).fetchone())
+            supabase_store.upsert_zone(ser)
+            return json_resp(201, {"zone": ser})
 
         if method == "PATCH" and re.match(r"^/api/zones/[^/]+$", path):
             _require_perm(user, "manage_zones", "Only Farm Owners can update virtual fence zones and schedules.")
@@ -1025,7 +1058,9 @@ def handle_api_request(
             )
             _log_audit(conn, row["farm_id"], user, "Updated Virtual Zone", "zone", name, f"Active: {bool(active)}, Schedule enabled: {bool(schedule.get('enabled'))}")
             conn.commit()
-            return json_resp(200, {"zone": _serialize_zone(conn.execute("SELECT * FROM zones WHERE id = ?", (zid,)).fetchone())})
+            ser = _serialize_zone(conn.execute("SELECT * FROM zones WHERE id = ?", (zid,)).fetchone())
+            supabase_store.upsert_zone(ser)
+            return json_resp(200, {"zone": ser})
 
         if method == "DELETE" and re.match(r"^/api/zones/[^/]+$", path):
             _require_perm(user, "delete_zones", "Only Farm Owners can delete virtual fence zones.")
@@ -1036,6 +1071,7 @@ def handle_api_request(
             conn.execute("DELETE FROM zones WHERE id = ?", (zid,))
             _log_audit(conn, row["farm_id"], user, "Deleted Virtual Zone", "zone", row["name"], f"Type: {row['zone_type']}")
             conn.commit()
+            supabase_store.delete_zone(zid)
             return json_resp(200, {"deleted": zid})
 
         # ---- COLLAR FIRMWARE STAGED WORKFLOW ----
@@ -1068,6 +1104,8 @@ def handle_api_request(
             if farm_id_seen and updated_list:
                 _log_audit(conn, farm_id_seen, user, f"Firmware Rollout ({stage})", "collar", f"{len(updated_list)} collar(s)", "Simulated OTA rollout")
             conn.commit()
+            for cl in updated_list:
+                supabase_store.upsert_collar(cl)
             return json_resp(200, {"updated": updated_list, "skipped": skipped})
 
         # ---- TEAM MANAGEMENT ----
@@ -1086,7 +1124,9 @@ def handle_api_request(
             )
             _log_audit(conn, fid, user, "Invited Team Member", "team", f"{name} ({email})", f"Role: {role}")
             conn.commit()
-            return json_resp(201, {"member": _serialize_member(conn.execute("SELECT * FROM farm_members WHERE id = ?", (mid,)).fetchone())})
+            ser = _serialize_member(conn.execute("SELECT * FROM farm_members WHERE id = ?", (mid,)).fetchone())
+            supabase_store.upsert_member(ser)
+            return json_resp(201, {"member": ser})
 
         if method == "PATCH" and re.match(r"^/api/team/[^/]+$", path):
             _require_perm(user, "manage_team", "Only Farm Owners can modify team roles or access.")
@@ -1101,7 +1141,9 @@ def handle_api_request(
             conn.execute("UPDATE farm_members SET role = ?, status = ? WHERE id = ?", (role, status, mid))
             _log_audit(conn, row["farm_id"], user, "Updated Team Access", "team", row["name"], f"Role: {role}, Status: {status}")
             conn.commit()
-            return json_resp(200, {"member": _serialize_member(conn.execute("SELECT * FROM farm_members WHERE id = ?", (mid,)).fetchone())})
+            ser = _serialize_member(conn.execute("SELECT * FROM farm_members WHERE id = ?", (mid,)).fetchone())
+            supabase_store.upsert_member(ser)
+            return json_resp(200, {"member": ser})
 
         # ---- OFFLINE SYNC & CONFLICT DETECTION ----
         if method == "POST" and path == "/api/sync":

@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 os.environ["HERDGUARD_QUIET"] = "1"
+os.environ["HERDGUARD_DISABLE_SUPABASE_SYNC"] = "1"
 
 import server as hg_server
 
@@ -179,6 +180,7 @@ class HerdGuardVerificationTests(unittest.TestCase):
             txt = js_file.read_text(encoding="utf-8")
             self.assertNotIn("HerdGuard!2026", txt, f"Hardcoded password found in {js_file}")
             self.assertNotIn(".session_secret", txt, f"Secret path reference found in {js_file}")
+            self.assertNotIn("sb_secret_", txt, f"Supabase secret key leaked into public file {js_file}")
             lex_err = _check_js_lexical_balance(txt)
             self.assertIsNone(lex_err, f"JS lexical error in {js_file.name}: {lex_err}")
 
@@ -215,11 +217,16 @@ class HerdGuardVerificationTests(unittest.TestCase):
             for tok in re.findall(r"var\((--[a-z0-9-]+)\)", css_txt):
                 self.assertIn(tok, defined_tokens, f"Undefined CSS token {tok} in {css_file.name}")
 
-        # Verify static HTML & JS served cleanly
+        # Verify static HTML & JS served cleanly and API never leaks server secrets
         client = ApiClient(self.base_url)
         status, _, body = client.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"HerdGuard", body)
+
+        for check_ep in ("/api/health", "/api/auth/me"):
+            st_ep, _, data_ep = client.request("GET", check_ep)
+            self.assertEqual(st_ep, 200)
+            self.assertNotIn("sb_secret_", json.dumps(data_ep), f"Secret key leaked in {check_ep}")
 
     def test_02_complete_primary_user_journey(self):
         """Register -> Farm Setup -> Review Alerts -> Locate Animal -> Open Profile -> Record & Assign Follow-up."""
