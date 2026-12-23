@@ -1,0 +1,305 @@
+/** Live Map view: cattle pins, search & filters, satellite/terrain/street layers,
+ * historical trail playback (24h / 7d / 30d), grazing heatmaps, and Find Cow compass.
+ */
+
+import { state, notify } from "../state/store.js";
+import { LiveMapController } from "../components/liveMap.js";
+import { renderAnimalDrawerHtml, bindAnimalDrawerEvents } from "../components/animalDrawer.js";
+import { computeTrailDistanceMeters, getLayerMeta } from "../services/mapService.js";
+import { escapeHtml, formatDateTime, formatDistance, formatRelativeTime } from "../utils/format.js";
+
+let mapCtrl = null;
+let playbackTimer = null;
+let playbackIndex = -1;
+let playbackPlaying = false;
+let playbackSpeed = 1;
+
+function filteredCattle() {
+  const q = state.mapSearch.trim().toLowerCase();
+  return state.cattle.filter((c) => {
+    if (state.mapGroup !== "ALL" && c.groupName !== state.mapGroup) return false;
+    if (state.mapStatus !== "ALL" && c.status !== state.mapStatus) return false;
+    if (q) {
+      const hay = `${c.earTag} ${c.name} ${c.collarId} ${c.breed} ${c.zoneName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function activeTrailPoints(selectedAnimal) {
+  if (!selectedAnimal || state.mapTrailRange === "none") return [];
+  return (selectedAnimal.trails && selectedAnimal.trails[state.mapTrailRange]) || [];
+}
+
+export function cleanupMapView() {
+  if (playbackTimer) {
+    clearInterval(playbackTimer);
+    playbackTimer = null;
+  }
+  playbackPlaying = false;
+  if (mapCtrl) {
+    mapCtrl.destroy();
+    mapCtrl = null;
+  }
+}
+
+export function renderMapView() {
+  const list = filteredCattle();
+  const selected = state.cattle.find((c) => c.id === state.selectedAnimalId) || null;
+  const trail = activeTrailPoints(selected);
+  const units = state.activeFarm ? state.activeFarm.units : "metric";
+  const trailDist = computeTrailDistanceMeters(trail);
+  const layerMeta = getLayerMeta(state.mapLayer);
+
+  if (trail.length > 0 && (playbackIndex < 0 || playbackIndex >= trail.length)) {
+    playbackIndex = trail.length - 1;
+  }
+  const currentPoint = trail.length > 0 ? trail[Math.max(0, Math.min(playbackIndex, trail.length - 1))] : null;
+
+  return `
+    <div class="map-workspace">
+      <section class="map-stage" aria-label="Interactive cattle pasture map">
+        <div class="map-toolbar">
+          <label for="map-search" class="sr-only">Search cattle by ear tag, name, or collar</label>
+          <input id="map-search" class="input" style="max-width:215px;min-height:42px;" type="search" placeholder="Search tag, name, collar…" value="${escapeHtml(state.mapSearch)}" />
+
+          <label for="map-group" class="sr-only">Filter by herd group</label>
+          <select id="map-group" class="select" style="width:auto;min-height:42px;">
+            <option value="ALL" ${state.mapGroup === "ALL" ? "selected" : ""}>All Groups (${state.cattle.length})</option>
+            ${["Lactating Cows", "Dry Cows", "Heifers", "Sick Pen"]
+              .map((g) => `<option value="${g}" ${state.mapGroup === g ? "selected" : ""}>${g}</option>`)
+              .join("")}
+          </select>
+
+          <label for="map-status" class="sr-only">Filter by status</label>
+          <select id="map-status" class="select" style="width:auto;min-height:42px;">
+            <option value="ALL" ${state.mapStatus === "ALL" ? "selected" : ""}>All Status</option>
+            <option value="alert" ${state.mapStatus === "alert" ? "selected" : ""}>Fence / Security Alert</option>
+            <option value="attention" ${state.mapStatus === "attention" ? "selected" : ""}>Needs Attention</option>
+            <option value="healthy" ${state.mapStatus === "healthy" ? "selected" : ""}>Healthy</option>
+            <option value="offline" ${state.mapStatus === "offline" ? "selected" : ""}>Offline</option>
+          </select>
+
+          <div class="pill-group" role="group" aria-label="Map base layer">
+            ${["satellite", "terrain", "street"]
+              .map(
+                (l) => `<button type="button" class="pill-btn ${state.mapLayer === l ? "active" : ""}" style="min-height:36px;padding:4px 10px;" data-map-layer="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`
+              )
+              .join("")}
+          </div>
+
+          <button type="button" class="btn btn-sm ${state.mapHeatmap ? "btn-primary" : "btn-secondary"}" id="map-heatmap-btn" aria-pressed="${state.mapHeatmap}">
+            Grazing Heatmap
+          </button>
+
+          <button type="button" class="btn btn-sm btn-secondary" id="map-live-toggle" title="Toggle simulated live movement ticks">
+            ${state.telemetryLive ? "⏸ Pause Demo Feed" : "▶ Resume Demo Feed"}
+          </button>
+
+          <span style="margin-left:auto;font-size:0.82rem;color:var(--ink-muted);" id="map-updated-label">
+            Showing <strong>${list.length}</strong> · Updated ${formatRelativeTime(state.lastTelemetryTick)}
+          </span>
+        </div>
+
+        <div class="map-canvas-host">
+          <canvas id="hg-live-map-canvas" class="map-canvas" aria-label="Live pasture map canvas"></canvas>
+
+          <div class="map-float-tr">
+            <button type="button" class="map-zoom-btn" id="map-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="map-zoom-btn" id="map-zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" class="map-zoom-btn" id="map-fit" title="Fit herd in view" aria-label="Fit entire herd">⌖</button>
+          </div>
+
+          <div class="map-float-bl">
+            <div style="font-weight:750;color:var(--forest-950);display:flex;justify-content:space-between;gap:10px;">
+              <span>Map Legend</span>
+              <span class="badge badge-demo" style="padding:1px 6px;font-size:0.7rem;">Simulated GPS</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="legend-dot" style="background:#1E6B45;"></span>Healthy</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#C27803;"></span>Attention</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#B42318;"></span>Alert</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#64748B;"></span>Offline</span>
+            </div>
+            ${
+              state.mapHeatmap
+                ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
+                    <strong>Grazing Intensity:</strong>
+                    <span style="color:#B44018;font-weight:700;">● Heavy</span> ·
+                    <span style="color:#A56A14;font-weight:700;">● Moderate</span> ·
+                    <span style="color:#1D5A6E;font-weight:700;">● Underused</span>
+                  </div>`
+                : ""
+            }
+            <div id="map-tile-note" style="margin-top:5px;font-size:0.74rem;color:var(--ink-muted);">
+              ${escapeHtml(layerMeta.attribution)}
+            </div>
+          </div>
+        </div>
+
+        ${
+          selected && trail.length > 0
+            ? `
+            <div class="map-playback-bar">
+              <button type="button" class="btn btn-primary btn-sm" id="trail-play-btn">${playbackPlaying ? "⏸ Pause" : "▶ Play Trail"}</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="trail-speed-btn">${playbackSpeed}x</button>
+              <div style="flex:1;min-width:160px;">
+                <label for="trail-scrubber" class="sr-only">Historical trail timeline scrubber</label>
+                <input id="trail-scrubber" type="range" min="0" max="${trail.length - 1}" value="${playbackIndex}" style="width:100%;" />
+              </div>
+              <div style="font-size:0.84rem;" class="tabular">
+                <strong>${escapeHtml(selected.earTag)} (${state.mapTrailRange})</strong> ·
+                <span id="trail-ts">${currentPoint ? formatDateTime(currentPoint.ts) : "—"}</span> ·
+                ${formatDistance(trailDist, units)} covered
+              </div>
+            </div>
+          `
+            : ""
+        }
+      </section>
+
+      <div id="map-drawer-mount">${renderAnimalDrawerHtml(selected)}</div>
+    </div>
+  `;
+}
+
+export function mountMapView(root) {
+  cleanupMapView();
+  const canvas = root.querySelector("#hg-live-map-canvas");
+  if (!canvas) return;
+
+  const list = filteredCattle();
+  const selected = state.cattle.find((c) => c.id === state.selectedAnimalId) || null;
+  const trail = activeTrailPoints(selected);
+
+  mapCtrl = new LiveMapController(canvas, {
+    farm: state.activeFarm,
+    cattle: list,
+    zones: state.zones,
+    selectedAnimalId: state.selectedAnimalId,
+    layer: state.mapLayer,
+    heatmapEnabled: state.mapHeatmap,
+    trailPoints: trail,
+    playbackIndex,
+    onSelectAnimal(cow) {
+      state.selectedAnimalId = cow.id;
+      playbackIndex = -1;
+      notify();
+    },
+    onTileStatus(hasLiveTiles) {
+      const note = root.querySelector("#map-tile-note");
+      if (note) {
+        note.textContent = hasLiveTiles
+          ? `${getLayerMeta(state.mapLayer).label} tiles active · Simulated collar overlay`
+          : `${getLayerMeta(state.mapLayer).label} offline agricultural basemap active`;
+      }
+    },
+  });
+
+  if (selected) {
+    mapCtrl.centerOn(selected.lat, selected.lng, 15.6);
+  }
+
+  // Toolbar bindings
+  const searchEl = root.querySelector("#map-search");
+  searchEl.addEventListener("input", () => {
+    state.mapSearch = searchEl.value;
+    mapCtrl.setData({ cattle: filteredCattle() });
+    const lbl = root.querySelector("#map-updated-label");
+    if (lbl) lbl.innerHTML = `Showing <strong>${filteredCattle().length}</strong> · Updated ${formatRelativeTime(state.lastTelemetryTick)}`;
+  });
+
+  root.querySelector("#map-group").addEventListener("change", (e) => {
+    state.mapGroup = e.target.value;
+    notify();
+  });
+  root.querySelector("#map-status").addEventListener("change", (e) => {
+    state.mapStatus = e.target.value;
+    notify();
+  });
+  root.querySelectorAll("[data-map-layer]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.mapLayer = btn.dataset.mapLayer;
+      notify();
+    });
+  });
+  root.querySelector("#map-heatmap-btn").addEventListener("click", () => {
+    state.mapHeatmap = !state.mapHeatmap;
+    notify();
+  });
+  root.querySelector("#map-live-toggle").addEventListener("click", () => {
+    state.telemetryLive = !state.telemetryLive;
+    notify();
+  });
+  root.querySelector("#map-zoom-in").addEventListener("click", () => mapCtrl.zoomBy(0.6));
+  root.querySelector("#map-zoom-out").addEventListener("click", () => mapCtrl.zoomBy(-0.6));
+  root.querySelector("#map-fit").addEventListener("click", () => mapCtrl.fitHerd());
+
+  // Drawer bindings
+  const drawerMount = root.querySelector("#map-drawer-mount");
+  bindAnimalDrawerEvents(drawerMount, selected, {
+    onClose() {
+      state.selectedAnimalId = null;
+      state.mapTrailRange = "none";
+      notify();
+    },
+    onTrailRange(rng) {
+      state.mapTrailRange = rng;
+      playbackIndex = -1;
+      playbackPlaying = false;
+      notify();
+    },
+  });
+
+  // Trail playback bindings
+  const scrubber = root.querySelector("#trail-scrubber");
+  const playBtn = root.querySelector("#trail-play-btn");
+  const speedBtn = root.querySelector("#trail-speed-btn");
+  if (scrubber && trail.length > 0) {
+    const syncPlaybackFrame = () => {
+      scrubber.value = String(playbackIndex);
+      const tsEl = root.querySelector("#trail-ts");
+      if (tsEl && trail[playbackIndex]) tsEl.textContent = formatDateTime(trail[playbackIndex].ts);
+      mapCtrl.setData({ playbackIndex });
+    };
+    scrubber.addEventListener("input", () => {
+      playbackIndex = Number(scrubber.value);
+      syncPlaybackFrame();
+    });
+    playBtn.addEventListener("click", () => {
+      playbackPlaying = !playbackPlaying;
+      playBtn.textContent = playbackPlaying ? "⏸ Pause" : "▶ Play Trail";
+      if (playbackTimer) clearInterval(playbackTimer);
+      if (playbackPlaying) {
+        if (playbackIndex >= trail.length - 1) playbackIndex = 0;
+        playbackTimer = setInterval(() => {
+          playbackIndex = (playbackIndex + 1) % trail.length;
+          syncPlaybackFrame();
+        }, Math.round(700 / playbackSpeed));
+      }
+    });
+    speedBtn.addEventListener("click", () => {
+      playbackSpeed = playbackSpeed === 1 ? 2 : playbackSpeed === 2 ? 4 : 1;
+      speedBtn.textContent = `${playbackSpeed}x`;
+      if (playbackPlaying) {
+        playBtn.click();
+        playBtn.click();
+      }
+    });
+  }
+
+  // Smooth telemetry update without re-rendering full DOM
+  const onTick = () => {
+    if (!mapCtrl) return;
+    mapCtrl.setData({ cattle: filteredCattle() });
+    const lbl = root.querySelector("#map-updated-label");
+    if (lbl) lbl.innerHTML = `Showing <strong>${filteredCattle().length}</strong> · Updated ${formatRelativeTime(state.lastTelemetryTick)}`;
+  };
+  window.addEventListener("hg:telemetry-tick", onTick);
+  const origDestroy = mapCtrl.destroy.bind(mapCtrl);
+  mapCtrl.destroy = () => {
+    window.removeEventListener("hg:telemetry-tick", onTick);
+    origDestroy();
+  };
+}

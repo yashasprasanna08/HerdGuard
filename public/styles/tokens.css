@@ -1,0 +1,71 @@
+:root {
+  /* Calm Agricultural Palette */
+  --bg-canvas: #F6F3EB;
+  --bg-surface: #FFFDF9;
+  --bg-surface-subtle: #EFEAE0;
+  --bg-surface-muted: #E6DFD1;
+
+  --forest-950: #11261B;
+  --forest-900: #1B3929;
+  --forest-800: #234C36;
+  --forest-700: #2D6145;
+  --forest-100: #E4EFE7;
+  --forest-50: #F1F7F3;
+
+  --earth-clay: #9C5A34;
+  --earth-clay-soft: #FBF1EB;
+  --earth-ochre: #A56A14;
+  --earth-ochre-soft: #FEF8E8;
+  --earth-sage: #4B6657;
+
+  /* High-Contrast Outdoor Ink */
+  --ink-primary: #142219;
+  --ink-secondary: #394A40;
+  --ink-muted: #56675D;
+  --ink-on-dark: #F7F5EE;
+  --ink-on-dark-muted: #C5D4CA;
+
+  /* Borders & Dividers */
+  --border-subtle: #DED7C8;
+  --border-strong: #C2B8A3;
+
+  /* Restrained Semantic Alerts (WCAG AA/AAA Contrast) */
+  --crit-text: #991B1B;
+  --crit-solid: #B42318;
+  --crit-bg: #FEF2F2;
+  --crit-border: #F5B8B3;
+
+  --warn-text: #854D0E;
+  --warn-solid: #B4690E;
+  --warn-bg: #FFFBEB;
+  --warn-border: #F2D27E;
+
+  --ok-text: #14532D;
+  --ok-solid: #1E6B45;
+  --ok-bg: #ECFDF3;
+  --ok-border: #9EE2BA;
+
+  --info-text: #164E63;
+  --info-solid: #1D5A6E;
+  --info-bg: #EFF8FB;
+  --info-border: #A8D6E6;
+
+  /* Typography */
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+
+  /* Sizing & Touch Targets (Outdoor-Friendly) */
+  --touch-min: 46px;
+  --sidebar-width: 262px;
+  --topbar-height: 66px;
+  --bottom-nav-height: 70px;
+
+  /* Elevation & Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 3px rgba(20, 34, 25, 0.08);
+  --shadow-md: 0 6px 20px rgba(20, 34, 25, 0.11);
+  --shadow-lg: 0 16px 40px rgba(17, 38, 27, 0.22);
+}
